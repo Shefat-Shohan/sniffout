@@ -75,3 +75,33 @@ test("traffic source", () => {
   assert.equal(trafficSource({}, "https://www.google.com/"), "google_organic");
   assert.equal(trafficSource({}, null), "direct");
 });
+
+test("a description flag lifts everyday training to level 2, never higher and never lower", () => {
+  for (const flag of ["bite_mentioned", "injury_mentioned", "aggression_people"]) {
+    const s = assessSeverity({ ...base, ai_risk: flag });
+    assert.equal(s.level, 2, flag);
+    assert.deepEqual(s.reasons, [`raised by description: ${flag}`]);
+    assert.equal(s.notices.length, 0); // no level 3 notice and no medical notice from words alone
+  }
+  // Already level 2 or 3: unchanged, and no extra reason.
+  const two = assessSeverity({ ...base, problems: ["leash_reactivity"], ai_risk: "bite_mentioned" });
+  assert.equal(two.level, 2);
+  assert.ok(!two.reasons.some((r) => r.startsWith("raised by description")));
+  const three = assessSeverity({ ...base, bite: "skin_broken", ai_risk: "injury_mentioned" });
+  assert.equal(three.level, 3);
+  assert.deepEqual(three, assessSeverity({ ...base, bite: "skin_broken" }));
+  // Even aggression toward people in the words, with children at home, stays level 2: level 3 needs the owner's taps.
+  assert.equal(assessSeverity({ ...base, household: ["children"], ai_risk: "aggression_people" }).level, 2);
+});
+
+test("sudden_change, none, unknown and missing flags change nothing", () => {
+  for (const ai_risk of ["sudden_change", "none", "bit_someone", "", null, undefined]) {
+    assert.deepEqual(assessSeverity({ ...base, ai_risk }), assessSeverity(base), String(ai_risk));
+  }
+  // No flag ever yields level 3.
+  for (const ai_risk of ["none", "bite_mentioned", "injury_mentioned", "aggression_people", "sudden_change"]) {
+    for (const household of [["none"], ["children"], ["vulnerable_adults"]]) {
+      assert.notEqual(assessSeverity({ ...base, household, ai_risk }).level, 3);
+    }
+  }
+});

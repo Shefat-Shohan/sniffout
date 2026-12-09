@@ -6,7 +6,7 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "check": "tsc --noEmit --strict --allowImportingTsExtensions --module esnext --moduleResolution bundler --target es2022 --skipLibCheck --resolveJsonModule --types node src/lib/trainers.ts src/lib/config.ts src/lib/format.ts && tsc --noEmit --strict --allowImportingTsExtensions --module esnext --moduleResolution bundler --target es2022 --skipLibCheck --resolveJsonModule --lib es2023,dom,dom.iterable --types astro/client src/scripts/client.ts src/scripts/portal.ts src/scripts/ops.ts src/scripts/claim.ts",
+    "check": "tsc --noEmit --strict --allowImportingTsExtensions --module esnext --moduleResolution bundler --target es2022 --skipLibCheck --resolveJsonModule --types node src/lib/trainers.ts src/lib/config.ts src/lib/format.ts src/lib/severity.ts src/lib/intake-labels.ts && tsc --noEmit --strict --allowImportingTsExtensions --module esnext --moduleResolution bundler --target es2022 --skipLibCheck --resolveJsonModule --lib es2023,dom,dom.iterable --types astro/client src/scripts/client.ts src/scripts/portal.ts src/scripts/ops.ts src/scripts/claim.ts src/scripts/match/main.ts",
     "test": "node --test \"src/**/*.test.ts\""
   },
   "dependencies": {

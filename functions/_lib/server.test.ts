@@ -6,6 +6,7 @@ import { formEncode, subscriptionState, verifyStripeSignature } from "./stripe.t
 import { hmacHex } from "./tokens.ts";
 import { sanitise, scrubPII } from "./parse.ts";
 import { answerSummary } from "./summary.ts";
+import { parseAnswers, parseIntake, ValidationError } from "./intake.ts";
 import { featureOn, requireFeature } from "./features.ts";
 import { buildEvent, captureLater, envelope, parseDsn, parseStack, scrub, takeCaptured } from "./sentry.ts";
 import { handleError, HttpError } from "./http.ts";
@@ -198,4 +199,105 @@ test("sentry: only unexpected errors are tagged for reporting", () => {
   const redirect = captureLater(Response.redirect("https://x.example/checkin-done?r=error", 303), "x");
   assert.equal(redirect.status, 303);
   assert.equal(takeCaptured(redirect).err, "x");
+});
+
+// Intake: the answers validator shared with the preview, and the optional extras.
+const validIntake = {
+  problems: ["leash_reactivity"], bite: "no", household: ["other_dogs"], onset: "gradual", age: "1_3y", breed: " Mix ",
+  weight: "25_60", format: "in_home", method: "not_sure", budget: "session_100_150", zip: "78704", travel_miles: 20,
+  timing: "month", name: "Sam", email: "sam@example.com", phone: "", consent: true, website: "",
+};
+const refA = "3f9a1c0b7d2e4a51";
+const refB = "0123456789abcdef";
+const refC = "fedcba9876543210";
+
+test("intake: parseAnswers is the answer half of parseIntake, with today's messages", () => {
+  assert.deepEqual(parseAnswers(validIntake), parseIntake(validIntake).answers);
+  // Contact details are not part of the answers, so the preview can validate without them.
+  assert.deepEqual(parseAnswers({ ...validIntake, email: undefined, consent: undefined }), parseIntake(validIntake).answers);
+  const msg = (over: object, fn: (b: unknown) => unknown = parseAnswers) => {
+    try { fn({ ...validIntake, ...over }); } catch (e) { assert.ok(e instanceof ValidationError); return (e as Error).message; }
+    return "";
+  };
+  assert.equal(msg({ problems: [] }), "Please check your answer: what you want help with.");
+  assert.equal(msg({ problems: "barking" }), "Please answer: what you want help with.");
+  assert.equal(msg({ problems: ["barking", "recall", "manners", "leash_pulling"] }), "Please check your answer: what you want help with.");
+  assert.equal(msg({ bite: undefined }), "Please answer: bite history.");
+  assert.equal(msg({ household: ["none", "children"] }), "Please check your answer: who lives with the dog.");
+  assert.equal(msg({ household: undefined }), "Please answer: who lives with the dog.");
+  assert.equal(msg({ onset: "later" }), "Please answer: when it started.");
+  assert.equal(msg({ age: null }), "Please answer: age.");
+  assert.equal(msg({ weight: "huge" }), "Please answer: weight.");
+  assert.equal(msg({ format: "boat" }), "Please answer: training format.");
+  assert.equal(msg({ method: "" }), "Please answer: training methods.");
+  assert.equal(msg({ budget: "lots" }), "Please answer: budget.");
+  assert.equal(msg({ format: "board_and_train" }), "Please check your answer: budget.");
+  assert.equal(msg({ zip: "7870" }), "Enter a 5-digit ZIP code.");
+  assert.equal(msg({ travel_miles: 50 }), "Please answer: travel distance.");
+  assert.equal(msg({ timing: "never" }), "Please answer: how soon.");
+  assert.throws(() => parseAnswers(null), /Invalid request\./);
+  assert.equal(msg({ email: "nope" }, parseIntake), "Enter a valid email address.");
+  assert.equal(msg({ consent: false }, parseIntake), "Please agree so we can share your answers with your matches.");
+});
+
+test("intake: extras are optional, trimmed and validated, and unknown keys are not stored", () => {
+  assert.deepEqual(parseIntake(validIntake).extras, {});
+  const p = parseIntake({
+    ...validIntake, variant: "ai", bite: "no_break",
+    dog_name: `  ${"B".repeat(60)} `, notes: "n".repeat(700), owner_words: "w".repeat(900),
+    bite_detail: { who: "person", when: "last_month", extra: "x" },
+    sources: { problems: "described", travel_miles: "implied_virtual", format: "guessed", email: "owner", evil: "owner" },
+    ai_risk: "bite_mentioned",
+    preview_shown: [refA, refB, refA, "ABCDEF0123456789", "short", 7, refC, "1111111111111111"],
+    liked: [refB, refB, "aaaaaaaaaaaaaaaa", 3],
+    preview_level: 2, preview_eligible: 7,
+    evil: "dropped", severity_level: 1,
+  });
+  assert.equal(p.extras.dog_name, "B".repeat(40));
+  assert.equal(p.extras.notes?.length, 500);
+  assert.equal(p.extras.owner_words?.length, 600);
+  assert.deepEqual(p.extras.bite_detail, { who: "person", when: "last_month" });
+  assert.deepEqual(p.extras.sources, { problems: "described", travel_miles: "implied_virtual" });
+  assert.equal(p.extras.ai_risk, "bite_mentioned");
+  assert.deepEqual(p.extras.preview_shown, [refA, refB, refC]);
+  assert.deepEqual(p.extras.liked, [refB]);
+  assert.equal(p.extras.preview_level, 2);
+  assert.equal(p.extras.preview_eligible, 7);
+  assert.deepEqual(Object.keys(p.extras).sort(), ["ai_risk", "bite_detail", "dog_name", "liked", "notes", "owner_words", "preview_eligible", "preview_level", "preview_shown", "sources"]);
+  assert.ok(!("evil" in p.answers) && !("severity_level" in p.answers));
+
+  // owner_words only on the AI path; bite detail only for a bite that happened.
+  assert.equal(parseIntake({ ...validIntake, owner_words: "My dog lunges." }).extras.owner_words, undefined);
+  assert.equal(parseIntake({ ...validIntake, bite: "no", bite_detail: { who: "dog" } }).extras.bite_detail, undefined);
+  assert.equal(parseIntake({ ...validIntake, bite: "not_sure", bite_detail: { who: "dog" } }).extras.bite_detail, undefined);
+  assert.deepEqual(parseIntake({ ...validIntake, bite: "skin_broken", bite_detail: { who: "dog", when: "yesterday" } }).extras.bite_detail, { who: "dog" });
+  assert.equal(parseIntake({ ...validIntake, bite: "deep_repeated", bite_detail: { who: "cat" } }).extras.bite_detail, undefined);
+
+  // Bad page-filled values are dropped, never a reason to refuse the request.
+  const bad = parseIntake({ ...validIntake, ai_risk: "very_bad", preview_level: 4, preview_eligible: 501, liked: [refA], sources: ["owner"] }).extras;
+  assert.deepEqual(bad, {});
+  assert.equal(parseIntake({ ...validIntake, preview_level: 1.5, preview_eligible: -1 }).extras.preview_level, undefined);
+  assert.equal(parseIntake({ ...validIntake, preview_eligible: 0 }).extras.preview_eligible, 0);
+  assert.equal(parseIntake({ ...validIntake, ai_risk: "none" }).extras.ai_risk, "none");
+});
+
+test("answer summary adds the extras only when present, never sources or preview data", () => {
+  const a = { problems: ["leash_reactivity"], bite: "no_break", household: ["none"], onset: "gradual", age: "1_3y", weight: "25_60", format: "in_home", method: "any", budget: "session_100_150", zip: "78704", travel_miles: 20, timing: "week" };
+  const plain = answerSummary(a).map(([k]) => k);
+  assert.ok(!plain.some((k) => ["Dog's name", "Bite details", "Note from the owner", "In their words", "Raised by description"].includes(k)));
+  const rows = answerSummary({
+    ...a, dog_name: "Biscuit", bite_detail: { who: "dog", when: "1_6_months" }, notes: "Scared of men in hats.", owner_words: "He lunges at dogs.",
+    ai_risk: "bite_mentioned", sources: { problems: "described" }, preview_shown: [refA], liked: [refA],
+  });
+  const s = Object.fromEntries(rows);
+  assert.equal(s["Dog's name"], "Biscuit");
+  assert.equal(s["Bite details"], "Bitten: another dog, 1–6 months ago");
+  assert.equal(rows.findIndex(([k]) => k === "Bite details"), rows.findIndex(([k]) => k === "Bite history") + 1);
+  assert.equal(s["Note from the owner"], "Scared of men in hats.");
+  assert.equal(s["In their words"], "He lunges at dogs.");
+  assert.equal(s["Raised by description"], "Mentioned a bite");
+  assert.ok(!JSON.stringify(rows).includes(refA) && !JSON.stringify(rows).includes("described"));
+  // Flags that don't raise severity get no row.
+  assert.ok(!answerSummary({ ...a, ai_risk: "sudden_change" }).some(([k]) => k === "Raised by description"));
+  assert.ok(!answerSummary({ ...a, ai_risk: "none" }).some(([k]) => k === "Raised by description"));
 });

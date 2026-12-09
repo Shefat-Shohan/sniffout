@@ -1,406 +1,385 @@
 ---
-// Problem-first intake: 10 questions, about 2 minutes (spec). In the test metro, ops chooses the
-// 3 matches by hand and emails them, so the result screen confirms the request rather than listing trainers.
+// The owner intake, built as a brief that fills itself in (Build Plan, generative search; spec, intake).
+// Plain path: 4 screens (your dog, safety, training, then the brief with likely matches and contact).
+// AI path (AI_SEARCH, 50/50): describe your dog, then the same brief generated in place.
+// Either way contact details come last, after the owner has seen that matches exist. In the test metro
+// ops still choose the final 3 by hand and email them, and the page says so.
+// Owners who come from a profile (?trainer=slug) see that trainer throughout: the request goes to them
+// first, and ops adds up to 2 similar trainers only if they can't take the dog.
+// Answers (never contact details) are kept in sessionStorage and every screen is a browser history
+// entry, so the phone's Back button and a reload don't throw the owner out of the form.
+// All behaviour lives in src/scripts/match/ (main.ts boots it); this file is markup and build-time data.
+import { getCollection } from "astro:content";
 import Base from "../layouts/Base.astro";
 import { FORMATS, PROBLEMS, SITE_NAME, TEST_METRO } from "../lib/config.ts";
-import { getMetroTrainers } from "../lib/data.ts";
-import { hasSpecialty } from "../lib/trainers.ts";
+import { getMetroTrainers, getTrainers } from "../lib/data.ts";
+import { hasFormat, hasSpecialty } from "../lib/trainers.ts";
 import { FEATURES } from "../lib/features.ts";
+import { avatarColour, initials } from "../lib/format.ts";
+import { BREEDS } from "../scripts/match/questions.ts";
 
-const trainers = await getMetroTrainers(TEST_METRO.slug);
-// Embedded so the last step can say "N trainers near you work on this" before asking for contact details.
-const counts = Object.fromEntries(PROBLEMS.map((p) => [p.code, trainers.filter((t) => hasSpecialty(t, p.code)).length]));
+const metroTrainers = await getMetroTrainers(TEST_METRO.slug);
+// Embedded so the page can say "N trainers we've checked list this" before any preview runs.
+// Per problem, and per problem and format, so the number never counts trainers who don't offer that format.
+const counts = Object.fromEntries(
+  PROBLEMS.map((p) => {
+    const withP = metroTrainers.filter((t) => hasSpecialty(t, p.code));
+    return [p.code, { any: withP.length, ...Object.fromEntries(FORMATS.map((f) => [f.code, withP.filter((t) => hasFormat(t, f.code)).length])) }];
+  }),
+);
+// Just enough about each trainer to show who the request is for.
+const chosenInfo = Object.fromEntries(
+  (await getTrainers()).map((t) => [
+    t.slug,
+    {
+      name: t.business_name.replace(/^\[Sample\]\s*/, ""),
+      initials: initials(t.business_name),
+      colour: avatarColour(t.slug),
+      photo: t.photos[0] ?? null,
+      area: t.base_area ?? "",
+      formats: t.formats.map((f) => f.format),
+    },
+  ]),
+);
+// Guide snippets for the Explainer block, only once an advisor has marked the guide reviewed.
+// Until then the brief shows the fixed "what happens next" text instead.
+const explainers = Object.fromEntries(
+  (await getCollection("guides"))
+    .filter((g) => g.data.reviewed)
+    .map((g) => [g.data.problem ?? g.data.format ?? g.id, { title: g.data.title, short: g.data.short, slug: g.id }]),
+);
+const methodText =
+  "Reward-based trainers teach mainly with food, play and praise, and avoid tools that work through discomfort. " +
+  "Other trainers may also use corrections or tools such as prong or e-collars. Each trainer's profile lists the " +
+  "approach and tools they declare, so you can decide for yourself.";
+const matchData = {
+  counts,
+  chosenInfo,
+  explainers,
+  metroName: TEST_METRO.name,
+  metroSlug: TEST_METRO.slug,
+  siteName: SITE_NAME,
+  aiSearch: FEATURES.AI_SEARCH,
+  reviews: FEATURES.REVIEWS,
+  growthPages: FEATURES.GROWTH_PAGES,
+  methodText,
+};
+// "<" escaped so nothing in the data can close the script element early.
+const matchJson = JSON.stringify(matchData).replace(/</g, "\\u003c");
 const place = `${TEST_METRO.name}, ${TEST_METRO.state}`;
+const starters = ["Lunges at dogs on walks…", "New puppy who…", "When I leave the house…", "Has bitten or nearly bitten…", "Pulls on the leash…"];
 ---
 <Base
   title={`Find a dog trainer for your dog's problem | ${SITE_NAME}`}
-  description={`Answer 10 questions about your dog and get 3 trainers in ${place} matched to the problem, with verified prices and openings.`}
+  description={`Tell us about your dog in about 90 seconds and get 3 trainers in ${place} matched to the problem, with verified prices and openings.`}
   canonicalPath="/match"
 >
-  <div class="intake">
-    <h1 style="margin-top:24px">Let's find the right trainer</h1>
-    <p class="muted">10 quick questions. Your contact details come last, and we share your answers only with the 3 trainers we match you with.</p>
-    <section id="ask-step" hidden>
-      <label class="field"><span>Describe your dog and the problem in your own words</span>
-        <textarea id="ask-text" rows="4" maxlength="600" placeholder="e.g. My 2-year-old rescue lunges at other dogs on walks. Budget around $150, we're in 78704."></textarea></label>
-      <p class="small muted">We'll fill in the questions for you to check. Please don't include names, emails or phone numbers.</p>
-      <p class="error" id="ask-error" role="alert" hidden></p>
-      <div class="step-nav"><button type="button" class="linkbtn" id="ask-skip">Answer the questions instead</button><button type="button" class="btn" id="ask-go">Next</button></div>
-    </section>
-    <p class="notice info" id="understood" hidden></p>
+  <div class="mx" id="mx" data-screen="">
+    <div class="mx-top">
+      <div class="chosen" id="chosen" hidden>
+        <span class="chosen-pic" id="chosen-pic" aria-hidden="true"></span>
+        <span>
+          <span class="chosen-k">Consult request</span>
+          <b id="chosen-name"></b>
+          <span class="chosen-area" id="chosen-area"></span>
+        </span>
+      </div>
 
-    <div class="progress" aria-hidden="true"><div id="bar"></div></div>
+      <div class="mx-progress" id="mx-progress">
+        <ol class="mx-rail" id="mx-rail" aria-label="Progress"></ol>
+        <p class="mx-progress-meta"><span id="mx-step"></span><span id="mx-time"></span></p>
+        <div class="mx-fill" id="mx-fill" hidden aria-hidden="true"><div></div></div>
+      </div>
 
-    <form id="intake" novalidate>
-      <fieldset data-step="1">
-        <legend>What do you most want help with?</legend>
-        <p class="hint">Choose up to 3.</p>
-        <div class="options two">
-          {PROBLEMS.map((p) => <label class="option"><input type="checkbox" name="problems" value={p.code} />{p.label}</label>)}
-        </div>
-      </fieldset>
+      <h1 id="mx-title" tabindex="-1">Let's find the right trainer</h1>
+      <p class="mx-lede" id="mx-lede">About 90 seconds. Your contact details come last, and we share your answers only with the trainers we match you with.</p>
+      <p class="notice info" id="mx-note" hidden></p>
+    </div>
 
-      <fieldset data-step="2" hidden>
-        <legend>Has your dog bitten a person or another dog?</legend>
-        <p class="hint">This makes sure you're matched with someone qualified. It doesn't stop us helping.</p>
-        <div class="options">
-          <label class="option"><input type="radio" name="bite" value="no" />No</label>
-          <label class="option"><input type="radio" name="bite" value="no_break" />Yes, but the skin wasn't broken</label>
-          <label class="option"><input type="radio" name="bite" value="skin_broken" />Yes, and the skin was broken</label>
-          <label class="option"><input type="radio" name="bite" value="deep_repeated" />Yes, deep or repeated bites</label>
-          <label class="option"><input type="radio" name="bite" value="not_sure" />Not sure</label>
-        </div>
-      </fieldset>
-
-      <fieldset data-step="3" hidden>
-        <legend>Who lives with or often visits the dog?</legend>
-        <p class="hint">Choose all that apply.</p>
-        <div class="options">
-          <label class="option"><input type="checkbox" name="household" value="children" />Children</label>
-          <label class="option"><input type="checkbox" name="household" value="vulnerable_adults" />Older or vulnerable adults</label>
-          <label class="option"><input type="checkbox" name="household" value="other_dogs" />Other dogs</label>
-          <label class="option"><input type="checkbox" name="household" value="cats_other" />Cats or other pets</label>
-          <label class="option"><input type="checkbox" name="household" value="none" />None of these</label>
-        </div>
-      </fieldset>
-
-      <fieldset data-step="4" hidden>
-        <legend>When did the problem start?</legend>
-        <div class="options">
-          <label class="option"><input type="radio" name="onset" value="always" />It's always been this way</label>
-          <label class="option"><input type="radio" name="onset" value="gradual" />It built up over time</label>
-          <label class="option"><input type="radio" name="onset" value="sudden" />Suddenly, in the last few weeks</label>
-        </div>
-      </fieldset>
-
-      <fieldset data-step="5" hidden>
-        <legend>Tell us about your dog</legend>
-        <div class="field">
-          <span>Age</span>
-          <div class="options two">
-            <label class="option"><input type="radio" name="age" value="under_6m" />Under 6 months</label>
-            <label class="option"><input type="radio" name="age" value="6_12m" />6–12 months</label>
-            <label class="option"><input type="radio" name="age" value="1_3y" />1–3 years</label>
-            <label class="option"><input type="radio" name="age" value="3_8y" />3–8 years</label>
-            <label class="option"><input type="radio" name="age" value="over_8y" />Over 8 years</label>
+    <form id="mx-form" novalidate>
+      <section class="mx-screen" data-screen="a1" hidden>
+        <div class="mx-ask card">
+          <label class="mx-ask-label" for="ask-text">Describe your dog and the problem in your own words</label>
+          <textarea id="ask-text" rows="4" maxlength="600" placeholder="e.g. My 2-year-old rescue lunges at other dogs on walks. Budget around $150, we're in 78704."></textarea>
+          <div class="mx-starters" role="group" aria-label="Sentence starters">
+            {starters.map((s) => <button type="button" class="mx-starter" data-action="starter" data-text={s.replace("…", "")}>{s}</button>)}
+          </div>
+          <div class="mx-ask-foot">
+            <p class="small muted">Please don't include names, emails or phone numbers.</p>
+            <label class="mx-ask-zip"><span>ZIP <small class="muted">(optional)</small></span>
+              <input type="text" id="ask-zip" inputmode="numeric" pattern="[0-9]*" maxlength="5" autocomplete="postal-code" /></label>
+          </div>
+          <p class="error" id="ask-error" role="alert" hidden></p>
+          <div class="mx-ask-actions">
+            <button type="button" class="btn lg" id="ask-go">Build my brief</button>
+            <button type="button" class="linkbtn" id="ask-skip">Answer quick questions instead</button>
           </div>
         </div>
-        <label class="field"><span>Breed (optional)</span><input type="text" name="breed" maxlength="80" autocomplete="off" /></label>
-        <div class="field">
-          <span>Weight</span>
-          <div class="options two">
-            <label class="option"><input type="radio" name="weight" value="under_25" />Under 25 lb</label>
-            <label class="option"><input type="radio" name="weight" value="25_60" />25–60 lb</label>
-            <label class="option"><input type="radio" name="weight" value="over_60" />Over 60 lb</label>
+      </section>
+
+      <section class="mx-screen" data-screen="p1" hidden><div class="mx-rows" id="rows-1"></div></section>
+      <section class="mx-screen" data-screen="p2" hidden><div id="rows-2"></div></section>
+      <section class="mx-screen" data-screen="p3" hidden><div class="mx-rows" id="rows-3"></div></section>
+
+      <section class="mx-screen" data-screen="p4" hidden>
+        <div class="mx-brief">
+          <div class="mx-aside" id="p4-aside"></div>
+          <div class="mx-main" id="p4-main"><div class="mx-results" id="p4-results"></div></div>
+        </div>
+      </section>
+
+      <section class="mx-screen" data-screen="a2" hidden>
+        <div class="mx-brief">
+          <div class="mx-aside">
+            <details class="mx-quote" id="a2-quote">
+              <summary><span class="mx-quote-k">Your words</span> <span class="mx-quote-peek" id="a2-quote-peek"></span></summary>
+              <blockquote id="a2-quote-text"></blockquote>
+              <button type="button" class="linkbtn" data-action="edit-words">Edit</button>
+            </details>
+            <div id="a2-aside"></div>
+          </div>
+          <div class="mx-main" id="a2-main">
+            <div id="a2-ask"></div>
+            <div class="mx-results" id="a2-results"></div>
           </div>
         </div>
-      </fieldset>
+      </section>
 
-      <fieldset data-step="6" hidden>
-        <legend>How would you like training?</legend>
-        <div class="options">
-          {FORMATS.map((f) => <label class="option"><input type="radio" name="format" value={f.code} />{f.label}</label>)}
-          <label class="option"><input type="radio" name="format" value="any" />No preference</label>
+      <div class="mx-bar" id="mx-bar">
+        <div class="mx-bar-in">
+          <button type="button" class="btn ghost mx-back" id="mx-back">Back</button>
+          <p class="mx-supply" id="mx-supply"></p>
+          <button type="button" class="btn mx-next" id="mx-next">Continue</button>
         </div>
-      </fieldset>
-
-      <fieldset data-step="7" hidden>
-        <legend>Training methods</legend>
-        <div class="options">
-          <label class="option"><input type="radio" name="method" value="reward_only" />Reward-based only</label>
-          <label class="option"><input type="radio" name="method" value="any" />Open to any method</label>
-          <label class="option"><input type="radio" name="method" value="not_sure" />Not sure</label>
-        </div>
-        <details style="margin-top:12px" id="method-explainer">
-          <summary>What's the difference?</summary>
-          <p class="small" style="margin-top:8px">
-            Reward-based trainers teach mainly with food, play and praise, and avoid tools that work through discomfort.
-            Other trainers may also use corrections or tools such as prong or e-collars. Each trainer's profile lists the
-            approach and tools they declare, so you can decide for yourself.
-          </p>
-        </details>
-      </fieldset>
-
-      <fieldset data-step="8" hidden>
-        <legend>What's your budget?</legend>
-        <div class="options" id="budget-session">
-          <label class="option"><input type="radio" name="budget" value="session_under_100" />Under $100 a session</label>
-          <label class="option"><input type="radio" name="budget" value="session_100_150" />$100–150 a session</label>
-          <label class="option"><input type="radio" name="budget" value="session_over_150" />Over $150 a session</label>
-        </div>
-        <div class="options" id="budget-bt" hidden>
-          <label class="option"><input type="radio" name="budget" value="bt_under_2000" />Under $2,000 for the program</label>
-          <label class="option"><input type="radio" name="budget" value="bt_2000_3500" />$2,000–3,500</label>
-          <label class="option"><input type="radio" name="budget" value="bt_over_3500" />Over $3,500</label>
-        </div>
-      </fieldset>
-
-      <fieldset data-step="9" hidden>
-        <legend>Where are you?</legend>
-        <label class="field"><span>ZIP code</span><input type="text" name="zip" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" autocomplete="postal-code" /></label>
-        <div class="field">
-          <span>How far will you travel, or let a trainer come?</span>
-          <div class="options two">
-            <label class="option"><input type="radio" name="travel" value="10" />10 miles</label>
-            <label class="option"><input type="radio" name="travel" value="20" />20 miles</label>
-            <label class="option"><input type="radio" name="travel" value="30" />30 miles</label>
-          </div>
-        </div>
-      </fieldset>
-
-      <fieldset data-step="10" hidden>
-        <legend>How soon do you want to start?</legend>
-        <div class="options">
-          <label class="option"><input type="radio" name="timing" value="week" />Within a week</label>
-          <label class="option"><input type="radio" name="timing" value="month" />Within a month</label>
-          <label class="option"><input type="radio" name="timing" value="flexible" />I'm flexible</label>
-        </div>
-      </fieldset>
-
-      <fieldset data-step="11" hidden>
-        <legend id="contact-title">Where should we send your matches?</legend>
-        <p class="hint" id="supply-line"></p>
-        <label class="field"><span>Your first name</span><input type="text" name="name" maxlength="80" autocomplete="given-name" /></label>
-        <label class="field"><span>Email</span><input type="email" name="email" maxlength="200" autocomplete="email" required /></label>
-        <label class="field"><span>Phone (optional)</span><input type="tel" name="phone" maxlength="30" autocomplete="tel" /></label>
-        <label class="option" style="align-items:flex-start">
-          <input type="checkbox" name="consent" style="margin-top:3px" />
-          <span>I agree that {SITE_NAME} may share my answers and contact details with up to 3 matched trainers.
-          See our <a href="/privacy" target="_blank">privacy policy</a>.</span>
-        </label>
-        <input type="text" name="website" tabindex="-1" autocomplete="off" class="visually-hidden" aria-hidden="true" />
-      </fieldset>
-
-      <p class="error" id="error" role="alert" hidden></p>
-
-      <div class="step-nav">
-        <button type="button" class="btn secondary" id="back" hidden>Back</button>
-        <span></span>
-        <button type="button" class="btn" id="next">Next</button>
       </div>
     </form>
 
-    <section id="done" hidden>
-      <h2>Thanks, we're on it</h2>
-      <p>Our team is choosing your 3 trainers now and will email them to you within 1 business day, with each trainer's prices, openings and why we picked them.</p>
-      <div id="notices"></div>
+    <section class="mx-done" id="done" hidden>
+      <div class="mx-done-head">
+        <span class="mx-done-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg></span>
+        <h2 id="done-title" tabindex="-1">Thanks, we're on it</h2>
+      </div>
+      <p class="mx-lede" id="done-text">Our team is checking your likely matches with each trainer now, and will email your 3 within 1 business day, with each trainer's prices, openings and why we picked them.</p>
+      <div id="done-notices"></div>
+      <ol class="mx-timeline">
+        <li><b>Today</b><span>Our team checks your likely matches with each trainer.</span></li>
+        <li><b>Within 1 business day</b><span>An email with your 3, with prices, openings and why we picked each.</span></li>
+        <li><b>After that</b><span>Trainers usually reply within 48 hours.</span></li>
+      </ol>
+      <section class="card mx-done-brief">
+        <h3>Your brief</h3>
+        <p class="small muted">This is what the trainers we match you with will see.</p>
+        <dl class="mx-dl" id="done-rows"></dl>
+      </section>
+      <section id="done-cards" hidden>
+        <h3>The trainers you saw</h3>
+        <ul class="mx-done-cards" id="done-cards-list"></ul>
+      </section>
+      <p class="small muted">Nothing in your inbox by then? Check your spam folder, or reply to any of our emails.</p>
       <p><a href={`/${TEST_METRO.slug}/dog-trainers`}>Browse {TEST_METRO.name} trainers while you wait</a></p>
     </section>
+
+    <div class="visually-hidden" id="mx-live" aria-live="polite"></div>
+    <div class="visually-hidden" id="mx-log" aria-live="polite" aria-relevant="additions"></div>
+
+    <dialog class="mx-sheet" id="mx-sheet" aria-labelledby="mx-sheet-title">
+      <div class="mx-sheet-in">
+        <div class="mx-sheet-head">
+          <h2 id="mx-sheet-title">Change your answer</h2>
+          <button type="button" class="mx-x" id="mx-sheet-x" aria-label="Close">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+        </div>
+        <div class="mx-sheet-body" id="mx-sheet-body"></div>
+        <button type="button" class="btn lg mx-sheet-done" id="mx-sheet-done">Done</button>
+      </div>
+    </dialog>
+
+    <datalist id="mx-breeds">{BREEDS.map((b) => <option value={b} />)}</datalist>
+
+    <!-- Registry templates. main.ts and registry.ts clone these and fill them with textContent only. -->
+    <template id="tpl-q">
+      <fieldset class="mx-q">
+        <legend class="mx-q-title" data-slot="title"></legend>
+        <p class="mx-q-hint" data-slot="hint" hidden></p>
+        <div class="mx-q-folded" data-slot="folded" hidden>
+          <span class="mx-tick" aria-hidden="true">✓</span>
+          <span class="mx-q-answer" data-slot="answer"></span>
+          <button type="button" class="linkbtn mx-change" data-slot="change">Change</button>
+        </div>
+        <div class="mx-q-body" data-slot="body"></div>
+        <p class="mx-q-note" data-slot="note" role="status" hidden></p>
+        <p class="error" data-slot="error" hidden></p>
+      </fieldset>
+    </template>
+
+    <template id="tpl-safety">
+      <section class="mx-safety card">
+        <div class="mx-safety-head">
+          <span class="mx-shield" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.3-7.5 9.5-4.3-1.2-7.5-4.9-7.5-9.5V6L12 3z" /><path d="M8.5 12l2.5 2.5 4.5-5" stroke-linecap="round" /></svg></span>
+          <div>
+            <h2 class="mx-safety-title" data-slot="title"></h2>
+            <p class="mx-q-hint">This makes sure you're matched with someone qualified. It doesn't stop us helping.</p>
+          </div>
+        </div>
+        <div class="mx-safety-rows" data-slot="rows"></div>
+        <div class="mx-safety-notices" data-slot="notices" aria-live="polite"></div>
+        <div class="mx-q-actions" data-slot="actions" hidden></div>
+      </section>
+    </template>
+
+    <template id="tpl-AnswerHeader">
+      <section class="blk blk-header">
+        <p class="blk-k" data-slot="kicker"></p>
+        <p class="mx-answerline" data-slot="line"></p>
+      </section>
+    </template>
+
+    <template id="tpl-SafetyNotice">
+      <section class="blk blk-safety" aria-label="Safety"><div data-slot="list"></div></section>
+    </template>
+
+    <template id="tpl-DogBrief">
+      <section class="blk blk-dogbrief">
+        <div class="blk-head">
+          <h2 class="blk-title" data-slot="title"></h2>
+          <p class="small muted">Tap any answer to change it.</p>
+        </div>
+        <ul class="mx-bchips" data-slot="chips"></ul>
+        <p class="small muted mx-dotkey" data-slot="dotkey" hidden><span class="mx-dot" aria-hidden="true"></span> From your words. Please check these.</p>
+      </section>
+    </template>
+
+    <template id="tpl-brief-chip">
+      <li><button type="button" class="mx-bchip"><span class="mx-bchip-k" data-slot="k"></span><span class="mx-bchip-v" data-slot="v"></span><span class="mx-dot" data-slot="dot" aria-hidden="true" hidden></span></button></li>
+    </template>
+
+    <template id="tpl-MatchSkeleton">
+      <section class="blk blk-matches" aria-busy="true">
+        <h2 class="blk-title">Finding likely matches…</h2>
+        <ol class="mx-cards">
+          <li class="mx-card mx-skel"><span class="sk sk-title"></span><span class="sk sk-line"></span><span class="sk sk-line short"></span><span class="sk sk-chips"></span></li>
+          <li class="mx-card mx-skel"><span class="sk sk-title"></span><span class="sk sk-line"></span><span class="sk sk-line short"></span><span class="sk sk-chips"></span></li>
+          <li class="mx-card mx-skel"><span class="sk sk-title"></span><span class="sk sk-line"></span><span class="sk sk-line short"></span><span class="sk sk-chips"></span></li>
+        </ol>
+      </section>
+    </template>
+
+    <template id="tpl-MatchCards">
+      <section class="blk blk-matches">
+        <h2 class="blk-title" data-slot="title"></h2>
+        <p class="small muted mx-confirm-line">From our verified data. Our team checks fit and openings with each trainer before we email your final 3, usually within 1 business day, so your list may change.</p>
+        <ol class="mx-cards" data-slot="cards"></ol>
+      </section>
+    </template>
+
+    <template id="tpl-card">
+      <li class="mx-card">
+        <p class="mx-card-pin" data-slot="pin" hidden></p>
+        <div class="mx-card-top">
+          <span class="mx-avatar" data-slot="avatar" aria-hidden="true" hidden></span>
+          <div class="mx-card-id">
+            <h3 class="mx-card-name" data-slot="name"></h3>
+            <p class="mx-card-headline" data-slot="headline" hidden></p>
+          </div>
+        </div>
+        <p class="mx-card-reason" data-slot="reason"></p>
+        <ul class="mx-facts" data-slot="facts"></ul>
+        <button type="button" class="mx-heart" data-slot="heart" aria-pressed="false">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-7.5-10.1A4.4 4.4 0 0 1 12 7.6a4.4 4.4 0 0 1 7.5 2.8c0 5.5-7.5 10.1-7.5 10.1z" /></svg>
+          <span>I'd like to hear from this one</span>
+        </button>
+      </li>
+    </template>
+
+    <template id="tpl-CountOnly">
+      <section class="blk blk-count">
+        <p class="mx-count-n" data-slot="n" hidden></p>
+        <div>
+          <h2 class="blk-title" data-slot="title"></h2>
+          <p data-slot="text"></p>
+        </div>
+      </section>
+    </template>
+
+    <template id="tpl-SupplyLine">
+      <section class="blk blk-supply"><p data-slot="text"></p></section>
+    </template>
+
+    <template id="tpl-RequestedTrainerFit">
+      <section class="blk blk-requested">
+        <h2 class="blk-title" data-slot="title"></h2>
+        <ul class="mx-reasons" data-slot="reasons" hidden></ul>
+        <p data-slot="text"></p>
+      </section>
+    </template>
+
+    <template id="tpl-WidenSearch">
+      <section class="blk blk-widen">
+        <h2 class="blk-title" data-slot="title"></h2>
+        <p class="small muted" data-slot="text"></p>
+        <div class="mx-widen" data-slot="buttons"></div>
+      </section>
+    </template>
+
+    <template id="tpl-FilterChips">
+      <section class="blk blk-filters">
+        <h2 class="blk-title">Fine-tune</h2>
+        <div class="mx-fchips" data-slot="chips"></div>
+      </section>
+    </template>
+
+    <template id="tpl-CostContext">
+      <section class="blk blk-cost">
+        <h2 class="blk-title" data-slot="title"></h2>
+        <p class="mx-cost-figs"><b data-slot="range"></b> <span data-slot="typical"></span></p>
+        <div class="mx-cost-bar" aria-hidden="true"><span data-slot="marker"></span></div>
+        <p class="small muted" data-slot="text"></p>
+      </section>
+    </template>
+
+    <template id="tpl-Explainer">
+      <section class="blk blk-explainer">
+        <details><summary data-slot="summary"></summary><div class="mx-explainer-body" data-slot="body"></div></details>
+      </section>
+    </template>
+
+    <template id="tpl-ContactCard">
+      <section class="blk blk-contact" id="contact" data-block="ContactCard">
+        <h2 class="blk-title" data-slot="title"></h2>
+        <label class="field"><span>Email</span><input type="email" name="email" maxlength="200" autocomplete="email" inputmode="email" required /></label>
+        <div class="mx-two">
+          <label class="field"><span>First name <small class="muted">(optional)</small></span><input type="text" name="name" maxlength="80" autocomplete="given-name" /></label>
+          <label class="field"><span>Phone <small class="muted">(optional)</small></span><input type="tel" name="phone" maxlength="30" autocomplete="tel" /></label>
+        </div>
+        <details class="mx-note-box" data-slot="notebox">
+          <summary>+ Add a note for the trainers</summary>
+          <label class="field"><span class="visually-hidden">A note for the trainers</span><textarea name="notes" maxlength="500" rows="3" placeholder="Anything else trainers should know?"></textarea></label>
+        </details>
+        <label class="option mx-consent">
+          <input type="checkbox" name="consent" />
+          <span><span data-slot="consent"></span> See our <a href="/privacy" target="_blank">privacy policy</a>.</span>
+        </label>
+        <input type="text" name="website" tabindex="-1" autocomplete="off" class="visually-hidden" aria-hidden="true" />
+        <p class="error" data-slot="error" role="alert" hidden></p>
+        <button type="button" class="btn lg mx-send" data-slot="send" data-action="send">Send me my matches</button>
+        <p class="small muted mx-free">Free. We share your answers only with the trainers we match you with.</p>
+      </section>
+    </template>
+
+    <script type="application/json" id="match-data" set:html={matchJson} />
   </div>
 </Base>
 
-<script define:vars={{ counts, metroName: TEST_METRO.name, aiSearch: FEATURES.AI_SEARCH }}>
-  const form = document.getElementById("intake");
-  const steps = [...form.querySelectorAll("fieldset[data-step]")];
-  const bar = document.getElementById("bar");
-  const back = document.getElementById("back");
-  const next = document.getElementById("next");
-  const error = document.getElementById("error");
-  const params = new URLSearchParams(location.search);
-  let i = 0;
-
-  // AI search test (build plan: 50/50 for 2 weeks; ship only if completion improves).
-  // Owners arriving from an "Ask about your dog" box always get the AI step, prefilled with their words.
-  const asked = params.get("ask") || "";
-  let variant = sessionStorage.getItem("intake_variant");
-  if (asked) variant = "ai";
-  if (variant !== "ai" && variant !== "plain") variant = Math.random() < 0.5 ? "ai" : "plain";
-  if (!aiSearch) variant = "plain";
-  sessionStorage.setItem("intake_variant", variant);
-  // Owners who already picked a problem (homepage finder, problem links) go straight to the questions.
-  if (params.get("problem") && !asked) variant = "plain";
-  let started = false;
-  const markStarted = () => {
-    if (started) return;
-    started = true;
-    navigator.sendBeacon?.("/api/intake-start", new Blob([JSON.stringify({ variant })], { type: "application/json" }));
-  };
-
-  // Prefill from links like /match?problem=leash_reactivity
-  const pre = params.get("problem");
-  if (pre) {
-    const box = form.querySelector(`input[name=problems][value="${CSS.escape(pre)}"]`);
-    if (box) box.checked = true;
-  }
-  // ...and the homepage finder's ZIP code.
-  const preZip = params.get("zip");
-  if (preZip && /^\d{5}$/.test(preZip)) form.elements.zip.value = preZip;
-
-  const values = (name) => [...form.querySelectorAll(`input[name="${name}"]:checked`)].map((x) => x.value);
-  const value = (name) => form.elements[name]?.value?.trim?.() ?? "";
-
-  // Problems: at most 3. Household: "none" excludes the others.
-  form.addEventListener("change", (e) => {
-    const t = e.target;
-    if (t.name === "problems" && values("problems").length > 3) t.checked = false;
-    if (t.name === "household") {
-      if (t.value === "none" && t.checked) form.querySelectorAll("input[name=household]").forEach((x) => { if (x !== t) x.checked = false; });
-      else if (t.checked) form.querySelector("input[name=household][value=none]").checked = false;
-    }
-    if (t.name === "method" && t.value === "not_sure") document.getElementById("method-explainer").open = true;
-    error.hidden = true;
-  });
-
-  function check(step) {
-    switch (step) {
-      case 1: return values("problems").length ? "" : "Pick at least one thing you'd like help with.";
-      case 2: return value("bite") ? "" : "Please choose an answer.";
-      case 3: return values("household").length ? "" : "Choose at least one, or \"None of these\".";
-      case 4: return value("onset") ? "" : "Please choose an answer.";
-      case 5: return value("age") && value("weight") ? "" : "Please choose an age and a weight.";
-      case 6: return value("format") ? "" : "Please choose one.";
-      case 7: return value("method") ? "" : "Please choose one.";
-      case 8: return value("budget") ? "" : "Please choose a budget.";
-      case 9: return /^\d{5}$/.test(value("zip")) && value("travel") ? "" : "Enter a 5-digit ZIP code and a distance.";
-      case 10: return value("timing") ? "" : "Please choose one.";
-      case 11:
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value("email"))) return "Enter a valid email address.";
-        if (!form.elements.consent.checked) return "Please agree so we can share your answers with your matches.";
-        return "";
-    }
-    return "";
-  }
-
-  function show(n) {
-    steps.forEach((s, k) => (s.hidden = k !== n));
-    i = n;
-    back.hidden = n === 0;
-    next.textContent = n === steps.length - 1 ? "Send me my matches" : "Next";
-    bar.style.width = `${Math.round((100 * n) / (steps.length - 1))}%`;
-    if (n === 7) {
-      // Budget question follows the format answer.
-      const bt = value("format") === "board_and_train";
-      document.getElementById("budget-bt").hidden = !bt;
-      document.getElementById("budget-session").hidden = bt;
-      const current = value("budget");
-      if (current && current.startsWith("bt_") !== bt) form.querySelectorAll("input[name=budget]").forEach((x) => (x.checked = false));
-    }
-    if (n === steps.length - 1) {
-      const probs = values("problems");
-      const supply = Math.max(0, ...probs.map((p) => counts[p] ?? 0));
-      document.getElementById("supply-line").textContent = supply > 0
-        ? `Good news: ${supply} trainers we've checked in ${metroName} work on this. We'll pick the best 3 for your dog.`
-        : `We'll search by hand for the right trainer and reply within 1 business day.`;
-    }
-    steps[n].querySelector("input")?.focus({ preventScroll: true });
-    window.scrollTo({ top: 0 });
-  }
-
-  back.addEventListener("click", () => show(Math.max(0, i - 1)));
-  next.addEventListener("click", async () => {
-    const msg = check(i + 1);
-    if (msg) { error.textContent = msg; error.hidden = false; return; }
-    if (i < steps.length - 1) return show(i + 1);
-    await submit();
-  });
-
-  async function submit() {
-    next.disabled = true;
-    next.textContent = "Sending…";
-    const body = {
-      problems: values("problems"),
-      bite: value("bite"),
-      household: values("household"),
-      onset: value("onset"),
-      age: value("age"),
-      breed: value("breed"),
-      weight: value("weight"),
-      format: value("format"),
-      method: value("method"),
-      budget: value("budget"),
-      zip: value("zip"),
-      travel_miles: Number(value("travel")),
-      timing: value("timing"),
-      name: value("name"),
-      email: value("email"),
-      phone: value("phone"),
-      consent: form.elements.consent.checked,
-      website: value("website"), // honeypot
-      requested_trainer: params.get("trainer") || null,
-      utm: Object.fromEntries([...params].filter(([k]) => k.startsWith("utm_") || k === "fbclid" || k === "gclid")),
-      referrer: document.referrer || null,
-      variant,
-    };
-    try {
-      const res = await fetch("/api/intake", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Something went wrong.");
-      form.hidden = true;
-      document.querySelector(".progress").hidden = true;
-      const notices = document.getElementById("notices");
-      for (const n of data.notices || []) {
-        const p = document.createElement("p");
-        p.className = n.kind === "danger" ? "notice danger" : "notice";
-        p.textContent = n.text;
-        notices.appendChild(p);
-      }
-      document.getElementById("done").hidden = false;
-      window.scrollTo({ top: 0 });
-    } catch (e) {
-      error.textContent = `${e.message} Please try again, or email us if it keeps happening.`;
-      error.hidden = false;
-      next.disabled = false;
-      next.textContent = "Send me my matches";
-    }
-  }
-
-  // ---- AI step: free text -> structured answers the owner then checks.
-  const askStep = document.getElementById("ask-step");
-  const askText = document.getElementById("ask-text");
-  const progress = document.querySelector(".progress");
-  function setAnswers(a) {
-    const tick = (name, v) => { const el = form.querySelector(`input[name="${name}"][value="${CSS.escape(String(v))}"]`); if (el) el.checked = true; };
-    for (const p of a.problems || []) tick("problems", p);
-    for (const h of a.household || []) tick("household", h);
-    for (const k of ["bite", "onset", "age", "weight", "format", "method", "budget", "timing"]) if (a[k]) tick(k, a[k]);
-    if (a.breed) form.elements.breed.value = a.breed;
-    if (a.zip) form.elements.zip.value = a.zip;
-  }
-  function startForm(n = 0) {
-    askStep.hidden = true;
-    form.hidden = false;
-    progress.hidden = false;
-    show(n);
-  }
-  async function runAsk() {
-    const text = askText.value.trim();
-    const askError = document.getElementById("ask-error");
-    if (text.length < 8) { askError.textContent = "Tell us a little more, or answer the questions instead."; askError.hidden = false; return; }
-    markStarted();
-    const go = document.getElementById("ask-go");
-    go.disabled = true;
-    go.textContent = "Reading…";
-    try {
-      const res = await fetch("/api/parse-intake", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) });
-      const d = await res.json();
-      if (d.fallback) return startForm(0);
-      setAnswers(d.answers || {});
-      if (d.answer_line) {
-        const u = document.getElementById("understood");
-        u.textContent = `Here's what we understood: ${d.answer_line} Please check each answer.`;
-        u.hidden = false;
-      }
-      // Owners step through the prefilled answers from the bite question on, so the answer that
-      // routes serious cases is always confirmed by a person, never only by the model.
-      startForm(check(1) ? 0 : 1);
-    } catch {
-      startForm(0);
-    }
-  }
-  document.getElementById("ask-go").addEventListener("click", runAsk);
-  document.getElementById("ask-skip").addEventListener("click", () => { markStarted(); startForm(0); });
-  form.addEventListener("change", markStarted, { once: true });
-
-  if (variant === "ai") {
-    form.hidden = true;
-    progress.hidden = true;
-    askStep.hidden = false;
-    if (asked) {
-      askText.value = asked.slice(0, 600);
-      history.replaceState(null, "", location.pathname + location.search.replace(/([?&])ask=[^&]*&?/, "$1").replace(/[?&]$/, ""));
-      runAsk();
-    }
-  } else {
-    show(0);
-  }
+<script>
+  import "../scripts/match/main.ts";
 </script>
+
+<style>
+  .chosen { display: flex; gap: 14px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 16px; margin-bottom: 18px; box-shadow: var(--shadow-sm); }
+  .chosen-pic { flex: none; width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; color: #fff; font-weight: 800; overflow: hidden; }
+  .chosen-pic :global(img) { width: 100%; height: 100%; object-fit: cover; }
+  .chosen > span:last-child { display: flex; flex-direction: column; line-height: 1.3; }
+  .chosen-k { font-size: 0.72rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--brand); }
+  .chosen-area { font-size: 0.85rem; color: var(--ink-soft); }
+</style>

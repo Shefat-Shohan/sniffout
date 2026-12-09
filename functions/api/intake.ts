@@ -37,7 +37,8 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env, waitUnti
     return json({ error: msg }, 400);
   }
 
-  const severity = assessSeverity(parsed.answers);
+  // Recomputed here from the answers and the description flag; any level the preview showed is never trusted.
+  const severity = assessSeverity({ ...parsed.answers, ai_risk: parsed.extras.ai_risk });
   // Bots that fill the hidden field get the same reply but nothing is stored.
   if (parsed.isBot) return json({ ok: true, level: severity.level, notices: severity.notices });
 
@@ -49,7 +50,8 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env, waitUnti
       headers: { Prefer: "return=representation" },
       body: JSON.stringify({
         metro_id: metros?.[0]?.id ?? null,
-        answers: { ...parsed.answers, requested_trainer: parsed.requestedTrainer, severity_reasons: severity.reasons },
+        // The extras live in answers jsonb, so ops calls to assessSeverity(intake.answers) see ai_risk too.
+        answers: { ...parsed.answers, ...parsed.extras, requested_trainer: parsed.requestedTrainer, severity_reasons: severity.reasons },
         problems: parsed.answers.problems,
         zip: parsed.answers.zip,
         travel_miles: parsed.answers.travel_miles,

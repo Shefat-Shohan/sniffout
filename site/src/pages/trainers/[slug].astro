@@ -1,10 +1,13 @@
 ---
+// Trainer profile. Owners arrive here close to a decision about one trainer, so the page answers
+// "can they help my dog, what will it cost, can they take us" and offers one next step that keeps
+// this trainer in view: a consult request through us (the intake, with this trainer pre-chosen).
 import Base from "../../layouts/Base.astro";
 import { FEATURES } from "../../lib/features.ts";
-import { CREDENTIAL_TIERS, METROS, SCORECARD_ITEMS, formatLabel, problemLabel } from "../../lib/config.ts";
+import { CREDENTIAL_TIERS, METROS, PROBLEMS, SCORECARD_ITEMS, SITE_NAME, formatLabel, problemLabel } from "../../lib/config.ts";
 import { getTrainers } from "../../lib/data.ts";
-import { freshAvailability, isPriceStale, outcomesByProblem, sessionPrice, type Trainer } from "../../lib/trainers.ts";
-import { dateLabel, money } from "../../lib/format.ts";
+import { bestTier, freshAvailability, hasFormat, isPriceStale, outcomesByProblem, sessionPrice, type Price, type Trainer } from "../../lib/trainers.ts";
+import { avatarColour, dateLabel, initials, money } from "../../lib/format.ts";
 
 export async function getStaticPaths() {
   return (await getTrainers()).map((trainer) => ({ params: { slug: trainer.slug }, props: { trainer } }));
@@ -13,23 +16,57 @@ export async function getStaticPaths() {
 const { trainer: t } = Astro.props as { trainer: Trainer };
 const metro = METROS.find((m) => m.slug === t.metro_slug)!;
 const city = metro?.name ?? t.base_area ?? "";
+const name = t.business_name.replace(/^\[Sample\]\s*/, "");
+const sample = t.is_sample || t.business_name.startsWith("[Sample]");
 const avail = freshAvailability(t);
-const price = sessionPrice(t);
+const tier = bestTier(t);
 const outcomes = outcomesByProblem(t.reviews);
-const isBT = t.formats.some((f) => f.format === "board_and_train");
+const isBT = hasFormat(t, "board_and_train");
 const priceOrder = ["session", "package", "group_course", "board_and_train", "consult", "travel"];
 const prices = [...t.prices].sort((a, b) => priceOrder.indexOf(a.item) - priceOrder.indexOf(b.item) || a.amount_cents - b.amount_cents);
-const statusLabel = { accepting: "Accepting new clients", waitlist: "Waitlist", full: "Full" } as const;
+const statusLabel = { accepting: "Taking new clients", waitlist: "Waitlist", full: "Full right now" } as const;
 const verificationLabel = { verified: "Came through our match", invited: "Invited by the trainer", unverified: "Unverified" } as const;
 const outcomeLabel = { much_better: "Much better", somewhat_better: "Somewhat better", no_change: "No change", worse: "Worse" } as const;
-const toolLabel = (s: string) => s.replace(/_/g, " ").replace("e collar", "e-collar");
+const itemLabel = { session: "Private session", package: "Package", group_course: "Group course", board_and_train: "Board-and-train program", consult: "Consult", travel: "Travel fee" } as const;
+const toolLabel =(s: string) => s.replace(/_/g, " ").replace("e collar", "e-collar");
 const path = `/trainers/${t.slug}`;
 const site = Astro.site ?? new URL("https://example.com");
 
+// Headline price: a private session if there is one, otherwise the cheapest program they sell.
+const session = sessionPrice(t);
+const headline: { price: Price; unit: string } | null = session
+  ? { price: session, unit: "a session, all-in" }
+  : (() => {
+      const p = prices.filter((x) => x.item !== "consult" && x.item !== "travel" && x.amount_cents > 0).sort((a, b) => a.amount_cents - b.amount_cents)[0];
+      if (!p) return null;
+      const unit = p.item === "board_and_train" ? `${p.program_weeks ? `${p.program_weeks}-week ` : ""}program` : p.item === "package" ? `${p.sessions ?? ""}-session package`.trim() : p.item === "group_course" ? "group course" : "";
+      return { price: p, unit: `from, ${unit}${p.all_in ? ", all-in" : ""}` };
+    })();
+const consult = t.prices.find((p) => p.item === "consult");
+const consultNote = consult ? (consult.amount_cents === 0 ? "Their first consult is free." : `Their consult fee is ${money(consult.amount_cents)}.`) : null;
+
+// Behaviour problems first: they are why most owners read a profile closely.
+const behaviour = new Set<string>(PROBLEMS.filter((p) => p.behaviour).map((p) => p.code));
+const specs = [...t.specialties].sort((a, b) => Number(behaviour.has(b.problem_code)) - Number(behaviour.has(a.problem_code)));
+
+const consultHref = `/match?trainer=${encodeURIComponent(t.slug)}`;
+const phoneHref = t.phone ? `tel:${t.phone.replace(/[^\d+]/g, "")}` : null;
+// The trainer sees us in their own analytics; the click itself is counted by /api/contact-click.
+const websiteHref = (() => {
+  if (!t.website) return null;
+  try {
+    const u = new URL(t.website);
+    u.searchParams.set("utm_source", SITE_NAME.toLowerCase());
+    u.searchParams.set("utm_medium", "referral");
+    return u.href;
+  } catch {
+    return t.website;
+  }
+})();
+
 // LocalBusiness with prices and our training-review rating (build plan, technical SEO).
-const avgValue = t.reviews.filter((r) => r.value_rating).length
-  ? t.reviews.reduce((s, r) => s + (r.value_rating ?? 0), 0) / t.reviews.filter((r) => r.value_rating).length
-  : null;
+const rated = t.reviews.filter((r) => r.value_rating);
+const avgValue = rated.length ? rated.reduce((s, r) => s + (r.value_rating ?? 0), 0) / rated.length : null;
 const ld = {
   "@context": "https://schema.org",
   "@type": "LocalBusiness",
@@ -38,144 +75,378 @@ const ld = {
   ...(t.website && { sameAs: [t.website] }),
   ...(t.phone && { telephone: t.phone }),
   address: { "@type": "PostalAddress", addressLocality: t.base_area ?? city, addressRegion: metro?.state, addressCountry: "US" },
-  ...(price && { priceRange: `${money(price.amount_cents)} per session` }),
+  ...(session && { priceRange: `${money(session.amount_cents)} per session` }),
   ...(avgValue && { aggregateRating: { "@type": "AggregateRating", ratingValue: avgValue.toFixed(1), reviewCount: t.reviews.length, bestRating: 5 } }),
 };
 ---
 <Base
   title={`${t.business_name}, Dog Trainer in ${city}: Prices and Reviews`}
-  description={`${t.business_name} in ${t.base_area ?? city}: ${t.formats.map((f) => formatLabel(f.format).toLowerCase()).join(", ")}${price ? `, ${money(price.amount_cents)} a session all-in` : ""}. Specialties: ${t.specialties.slice(0, 3).map((s) => problemLabel(s.problem_code).toLowerCase()).join(", ")}.`}
+  description={`${t.business_name} in ${t.base_area ?? city}: ${t.formats.map((f) => formatLabel(f.format).toLowerCase()).join(", ")}${session ? `, ${money(session.amount_cents)} a session all-in` : ""}. Specialties: ${t.specialties.slice(0, 3).map((s) => problemLabel(s.problem_code).toLowerCase()).join(", ")}.`}
   canonicalPath={path}
   crumbs={[
     { name: "Home", href: "/" },
     { name: `${city} dog trainers`, href: `/${t.metro_slug}/dog-trainers` },
-    { name: t.business_name, href: path },
+    { name: name, href: path },
   ]}
   jsonLd={[ld]}
 >
-  <h1 style="margin-top:20px">{t.business_name}</h1>
-  <p class="muted">
-    {t.trainer_names && <>{t.trainer_names} · </>}{t.base_area}
-    {t.address && <> · {t.address}</>}
-    {t.years_in_business && <> · {t.years_in_business} years in business</>}
-    {t.franchise_tag && <> · Part of {t.franchise_tag}</>}
-  </p>
-  <div>
-    {t.formats.map((f) => <span class="chip neutral">{formatLabel(f.format)}</span>)}
-    {t.claim_status !== "claimed" && <span class="chip warn">Not yet claimed by the trainer</span>}
+  <div class="profile">
+    <!-- Who they are -->
+    <header class="p-head">
+      <div class="p-photo" aria-hidden="true">
+        {t.photos[0]
+          ? <img src={t.photos[0]} alt="" width="112" height="112" />
+          : <span class="mono" style={`background:${avatarColour(t.slug)}`}>{initials(t.business_name)}</span>}
+      </div>
+      <div class="p-id">
+        <h1>{sample && <span class="sample">Sample</span>}{name}</h1>
+        <p class="p-meta">
+          {t.trainer_names && <span>{t.trainer_names}</span>}
+          <span>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z" /><circle cx="12" cy="9.5" r="2.5" /></svg>
+            {t.base_area}{t.address && <>, {t.address}</>}
+          </span>
+          {t.years_in_business && <span>{t.years_in_business} {t.years_in_business === 1 ? "year" : "years"} in business</span>}
+          {t.franchise_tag && <span>Part of {t.franchise_tag}</span>}
+        </p>
+        <div class="p-badges">
+          {tier === "A" && (
+            <span class="badge cert">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6z" /><path d="M8.5 12l2.5 2.5 4.5-5" /></svg>
+              Certified by exam
+            </span>
+          )}
+          {tier && tier !== "A" && <span class="badge">{CREDENTIAL_TIERS[tier].label}</span>}
+          {t.formats.map((f) => <span class="badge plain">{formatLabel(f.format)}</span>)}
+        </div>
+      </div>
+    </header>
+
+    <div class="p-grid">
+      <div class="p-main">
+        <!-- Can they help my dog? -->
+        <section class="block">
+          <h2>Works with</h2>
+          <div class="specs">
+            {specs.map((s) => <span class:list={["chip", { neutral: !behaviour.has(s.problem_code) }]}>{problemLabel(s.problem_code)}</span>)}
+          </div>
+          <ul class="facts">
+            <li>{t.formats.map((f) => formatLabel(f.format)).join(" · ")}</li>
+            {t.service_radius_miles && hasFormat(t, "in_home") && <li>Travels up to {t.service_radius_miles} miles from {t.base_area}</li>}
+            {t.methods?.declared_approach && <li>Approach: {t.methods.declared_approach} <span class="muted small">(self-declared, see below)</span></li>}
+          </ul>
+          {t.bio && (
+            <div class="bio">
+              <p>{t.bio}</p>
+              <p class="small muted">Written by the trainer.</p>
+            </div>
+          )}
+        </section>
+
+        {t.photos.length > 1 && <div class="photos">{t.photos.slice(1, 7).map((u) => <img src={u} alt={`Photo from ${name}`} loading="lazy" width="180" height="135" />)}</div>}
+
+        <!-- Does it work? -->
+        <section class="block">
+          <h2>Training results</h2>
+          {outcomes.length ? (
+            <>
+              <div class="outcomes">
+                {outcomes.map((o) => (
+                  <div class="outcome">
+                    <b>{o.muchBetterPct}%</b>
+                    <span><strong>{problemLabel(o.problem_code)}</strong><br />say much better, from {o.count} {o.count === 1 ? "owner" : "owners"} · {o.rehirePct}% would hire again</span>
+                  </div>
+                ))}
+              </div>
+              {t.reviews.slice(0, 8).map((r) => (
+                <div class="review">
+                  <div class="small muted">
+                    {r.problem_code && problemLabel(r.problem_code)}{r.sessions && <> · {r.sessions} sessions</>}{r.format && <> · {formatLabel(r.format)}</>} · {verificationLabel[r.verification]}
+                  </div>
+                  <b>{outcomeLabel[r.outcome]}</b>{r.would_rehire ? " · Would hire again" : ""}
+                  {r.text && <p>{r.text}</p>}
+                </div>
+              ))}
+            </>
+          ) : (
+            <div class="soft">
+              <p>
+                No outcome reviews yet. We ask owners how training went 30 and 90 days after a consult, and we only show
+                reviews about training, never pet sitting or walking.
+              </p>
+              {t.google_url && <p class="small"><a href={t.google_url} rel="nofollow noopener" target="_blank" data-contact="google">See their reviews on Google</a> (Google's, not ours).</p>}
+            </div>
+          )}
+        </section>
+
+        <!-- What will it cost? -->
+        <section class="block">
+          <h2>Prices</h2>
+          {prices.length ? (
+            <ul class="price-list">
+              {prices.map((p) => (
+                <li>
+                  <span class="pl-what">
+                    {p.label ?? itemLabel[p.item]}
+                    {p.sessions && p.sessions > 1 && <span class="muted small"> · {money(Math.round(p.amount_cents / p.sessions / 100) * 100)} a session</span>}
+                  </span>
+                  <span class="pl-price">
+                    <b>{p.amount_cents === 0 ? "Free" : money(p.amount_cents)}</b>
+                    <span class="small muted">{p.all_in ? "all-in" : "plus fees"}</span>
+                  </span>
+                  <span class="pl-when small">
+                    {isPriceStale(p)
+                      ? <span class="chip warn">Not re-checked in 12+ months</span>
+                      : <>Verified {dateLabel(p.verified_at)} <span class="muted">{p.source === "ops" ? "by phone or email" : `from the ${p.source}`}</span></>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div class="soft"><p>We haven't confirmed prices yet. Send a consult request and we'll include their current prices in our reply.</p></div>
+          )}
+        </section>
+
+        {isBT && t.scorecard && (
+          <section class="block">
+            <h2>Board-and-train safety scorecard</h2>
+            <p class="small muted">Each item reads "self-reported" until our team checks it by phone or document.</p>
+            <table class="data">
+              <tbody>
+                {SCORECARD_ITEMS.map((item) => {
+                  const v = t.scorecard?.[item.code];
+                  return (
+                    <tr>
+                      <th scope="row">{item.label}</th>
+                      <td>{v?.value ?? <span class="muted">Not stated</span>}</td>
+                      <td class="small">{v ? (v.status === "verified" ? <span class="verified">Verified</span> : <span class="muted">Self-reported</span>) : ""}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </section>
+        )}
+
+        <!-- Are they qualified? -->
+        <section class="block two">
+          <div>
+            <h2>Credentials</h2>
+            {t.credentials.length ? (
+              <ul class="creds">
+                {t.credentials.map((c) => (
+                  <li>
+                    <b>{c.type}</b>{c.issuer && <span class="muted"> · {c.issuer}</span>}
+                    <span class="small">{CREDENTIAL_TIERS[c.tier].blurb}.</span>
+                    <span class="small">{c.status === "verified" ? <span class="verified">Checked in the public registry {dateLabel(c.verified_at)}</span> : c.status === "submitted" ? "Proof sent to us, check pending" : <span class="muted">Not checked yet</span>}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : <p class="muted">No certification listed.</p>}
+          </div>
+          {t.methods && (
+            <div>
+              <h2>Methods</h2>
+              <p>{t.methods.declared_approach}</p>
+              {t.methods.tools_used.length > 0 && <p class="small">Tools they say they use: {t.methods.tools_used.map(toolLabel).join(", ")}</p>}
+              <p class="small muted">Declared by the trainer. We show it as stated.</p>
+            </div>
+          )}
+        </section>
+
+        <!-- Where this came from -->
+        <section class="block about-profile">
+          <h2>About this profile</h2>
+          <p class="small">
+            Our team builds each profile from the trainer's own website and confirms prices and openings by phone or email.
+            Every date on this page is when we last checked.
+            {t.liability_insurance && <> {name} says they carry liability insurance.</>}
+          </p>
+          {(phoneHref || websiteHref) && (
+            <p class="small direct">
+              Contact {name} directly:{" "}
+              {phoneHref && <a href={phoneHref} data-contact="phone">{t.phone}</a>}
+              {phoneHref && websiteHref && " · "}
+              {websiteHref && <a href={websiteHref} rel="nofollow noopener" target="_blank" data-contact="website">Website</a>}
+            </p>
+          )}
+          <p class="small muted">
+            {t.claim_status !== "claimed" && (FEATURES.TRAINER_TOOLS
+              ? <>Is this your business? <a href={`/claim?trainer=${t.slug}`}>Claim this profile</a> (free). </>
+              : <>Is this your business? <a href="/for-trainers">See how it works for trainers</a>. </>)}
+            <a href={`/trainer-request?trainer=${t.slug}`}>Report a mistake or ask for removal</a>
+            {FEATURES.REVIEWS && <> · <a href={`/review?trainer=${t.slug}`}>Trained with {name}? Review them</a></>}
+          </p>
+        </section>
+      </div>
+
+      <!-- The next step -->
+      <aside class="p-side">
+        <div class="decide" id="decide">
+          {headline ? (
+            <div class="d-price">
+              <b>{money(headline.price.amount_cents)}</b>
+              <span>{headline.unit}</span>
+              {!isPriceStale(headline.price) && <span class="d-checked">Verified {dateLabel(headline.price.verified_at)}</span>}
+            </div>
+          ) : (
+            <div class="d-price"><span>Prices confirmed in our reply</span></div>
+          )}
+          <div class="d-avail">
+            {avail ? (
+              <>
+                <span class:list={["status", avail.status]}>{statusLabel[avail.status]}</span>
+                <span class="small muted">
+                  {avail.next_opening && avail.status !== "full" && <>Next opening {dateLabel(avail.next_opening)} · </>}checked {dateLabel(avail.checked_in_at)}
+                </span>
+              </>
+            ) : (
+              <>
+                <span class="status unknown">Openings to confirm</span>
+                <span class="small muted">We'll check with {name} before we reply.</span>
+              </>
+            )}
+          </div>
+
+          <a class="btn lg d-cta" href={consultHref}>Request a consult</a>
+          <p class="d-free">Free for you. No commission, ever. {consultNote}</p>
+
+          <ol class="d-steps">
+            <li>Answer 10 quick questions about your dog</li>
+            <li>We confirm {name}'s openings and fit</li>
+            <li>You hear back within 1 business day</li>
+          </ol>
+          <p class="small muted d-alt">
+            {avail?.status === "full" ? `${name} is full right now, so we'll also suggest up to 2 similar trainers.` : `If ${name} can't take you, we'll suggest up to 2 similar trainers.`}
+          </p>
+        </div>
+      </aside>
+    </div>
   </div>
 
-  {t.photos.length > 0 && <div class="photos">{t.photos.slice(0, 6).map((u) => <img src={u} alt={`Photo from ${t.business_name}`} loading="lazy" width="180" height="135" />)}</div>}
-
-  <div class="profile-grid" style="margin-top:20px">
+  <!-- Phones: the next step stays in reach while the owner reads. -->
+  <div class="cta-bar" id="cta-bar">
     <div>
-      {t.bio && <><h2 style="margin-top:0">About</h2><p style="white-space:pre-line">{t.bio}</p><p class="small muted">Written by the trainer.</p></>}
-      <h2 style={t.bio ? undefined : "margin-top:0"}>Works with</h2>
-      <div>{t.specialties.map((s) => <span class="chip">{problemLabel(s.problem_code)}</span>)}</div>
-
-      <h2>Prices</h2>
-      {prices.length ? (
-        <table class="data">
-          <thead><tr><th>What</th><th>Price</th><th>Checked</th></tr></thead>
-          <tbody>
-            {prices.map((p) => (
-              <tr>
-                <td>{p.label ?? p.item}{p.sessions && p.sessions > 1 && <span class="muted small"> ({money(Math.round(p.amount_cents / p.sessions / 100) * 100)} a session)</span>}</td>
-                <td><b>{p.amount_cents === 0 ? "Free" : money(p.amount_cents)}</b>{p.all_in ? <span class="small muted"> all-in</span> : <span class="small muted"> plus fees</span>}</td>
-                <td class="small">{isPriceStale(p) ? <span class="chip warn">Not re-checked in 12+ months</span> : <>Verified {dateLabel(p.verified_at)} <span class="muted">({p.source === "ops" ? "by phone or email" : p.source})</span></>}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : <p class="muted">Prices not yet verified.</p>}
-
-      {isBT && t.scorecard && (
-        <>
-          <h2>Board-and-train safety scorecard</h2>
-          <p class="small muted">Each item reads "self-reported" until our team checks it by phone or document.</p>
-          <table class="data">
-            <tbody>
-              {SCORECARD_ITEMS.map((item) => {
-                const v = t.scorecard?.[item.code];
-                return (
-                  <tr>
-                    <th scope="row">{item.label}</th>
-                    <td>{v?.value ?? <span class="muted">Not stated</span>}</td>
-                    <td class="small">{v ? (v.status === "verified" ? <span class="verified">Verified</span> : <span class="muted">Self-reported</span>) : ""}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </>
-      )}
-
-      <h2>Training results</h2>
-      {outcomes.length ? (
-        <>
-          <ul>
-            {outcomes.map((o) => <li><b>{problemLabel(o.problem_code)}:</b> {o.count} {o.count === 1 ? "owner" : "owners"}, {o.muchBetterPct}% much better, {o.rehirePct}% would hire again</li>)}
-          </ul>
-          {t.reviews.slice(0, 8).map((r) => (
-            <div class="card" style="margin-bottom:10px">
-              <div class="small muted">
-                {r.problem_code && problemLabel(r.problem_code)}{r.sessions && <> · {r.sessions} sessions</>}{r.format && <> · {formatLabel(r.format)}</>} · {verificationLabel[r.verification]}
-              </div>
-              <b>{outcomeLabel[r.outcome]}</b>{r.would_rehire ? " · Would hire again" : ""}
-              {r.text && <p style="margin:6px 0 0">{r.text}</p>}
-            </div>
-          ))}
-        </>
-      ) : <p class="muted">No training reviews yet. We only show reviews about training, never pet sitting or walking.</p>}
+      {headline ? <><b>{money(headline.price.amount_cents)}</b> <span class="small">{session ? "a session" : "from"}</span></> : <b class="small">Free to ask</b>}
+      {avail && <span class:list={["status", avail.status]}>{statusLabel[avail.status]}</span>}
     </div>
-
-    <aside>
-      <div class="card">
-        <h3>Openings</h3>
-        {avail ? (
-          <p><b>{statusLabel[avail.status]}</b>{avail.next_opening && avail.status !== "full" && <><br />Next opening {dateLabel(avail.next_opening)}</>}<br /><span class="small muted">Checked {dateLabel(avail.checked_in_at)}</span></p>
-        ) : <p class="muted">Not confirmed in the last 45 days.</p>}
-        <a class="btn" href={`/match?trainer=${t.slug}`}>Get matched</a>
-      </div>
-
-      <div class="card" style="margin-top:14px">
-        <h3>Credentials</h3>
-        {t.credentials.length ? (
-          <ul style="padding-left:18px;margin:0">
-            {t.credentials.map((c) => (
-              <li>
-                {c.type}{c.issuer && <span class="muted"> ({c.issuer})</span>}<br />
-                <span class="small">{CREDENTIAL_TIERS[c.tier].blurb}. {c.status === "verified" ? <span class="verified">Verified in the public registry {dateLabel(c.verified_at)}</span> : c.status === "submitted" ? "Proof submitted, check pending" : "Not verified"}</span>
-              </li>
-            ))}
-          </ul>
-        ) : <p class="muted">No credentials listed.</p>}
-      </div>
-
-      {t.methods && (
-        <div class="card" style="margin-top:14px">
-          <h3>Methods (self-declared)</h3>
-          <p>{t.methods.declared_approach}</p>
-          {t.methods.tools_used.length > 0 && <p class="small">Tools: {t.methods.tools_used.map(toolLabel).join(", ")}</p>}
-        </div>
-      )}
-
-      <div class="card" style="margin-top:14px">
-        <h3>Contact</h3>
-        <p class="small" style="margin:0">
-          {t.website && <><a href={t.website} rel="nofollow noopener" target="_blank">Website</a><br /></>}
-          {t.phone && <>{t.phone}<br /></>}
-          {t.google_url && <><a href={t.google_url} rel="nofollow noopener" target="_blank">Google reviews</a> (Google's, not ours)<br /></>}
-          {t.liability_insurance && <>Liability insurance (self-declared)<br /></>}
-        </p>
-      </div>
-      <p class="small muted" style="margin-top:14px">
-        {t.claim_status !== "claimed" && (FEATURES.TRAINER_TOOLS
-          ? <>Is this your business? <a href={`/claim?trainer=${t.slug}`}>Claim this profile</a> (free).<br /></>
-          : <>Is this your business? <a href="/for-trainers">Join as a trainer</a>.<br /></>)}
-        <a href={`/trainer-request?trainer=${t.slug}`}>Report a mistake or ask for removal</a>
-        {FEATURES.REVIEWS && <><br /><a href={`/review?trainer=${t.slug}`}>Trained with {t.business_name}? Review them</a></>}
-      </p>
-    </aside>
+    <a class="btn" href={consultHref}>Request a consult</a>
   </div>
 </Base>
+
+<script define:vars={{ slug: t.slug }}>
+  // Count taps on the trainer's own contact links (no personal data), so leads that skip our form still show up.
+  document.querySelectorAll("[data-contact]").forEach((a) => {
+    a.addEventListener("click", () => {
+      const body = new Blob([JSON.stringify({ trainer: slug, kind: a.getAttribute("data-contact") })], { type: "application/json" });
+      navigator.sendBeacon?.("/api/contact-click", body);
+    });
+  });
+  // Hide the phone bar while the main request button is on screen.
+  const bar = document.getElementById("cta-bar");
+  const main = document.querySelector("#decide .d-cta");
+  if (bar && main && "IntersectionObserver" in window) {
+    new IntersectionObserver(([e]) => bar.classList.toggle("away", e.isIntersecting)).observe(main);
+  }
+</script>
+
+<style>
+  .profile { padding-top: 12px; }
+  .sample { display: inline-block; font-family: var(--font); font-size: 0.7rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--danger-ink); background: var(--danger-bg); border-radius: 6px; padding: 3px 7px; margin-right: 10px; vertical-align: 0.5em; }
+
+  /* Header */
+  .p-head { display: grid; grid-template-columns: 112px 1fr; gap: 24px; align-items: center; padding: 20px 0 28px; }
+  .p-photo { width: 112px; height: 112px; border-radius: 28px; overflow: hidden; box-shadow: var(--shadow); }
+  .p-photo img { width: 100%; height: 100%; object-fit: cover; }
+  .mono { display: grid; place-items: center; width: 100%; height: 100%; color: #fff; font-family: var(--font-display); font-weight: 700; font-size: 2.4rem; }
+  .p-id h1 { font-size: clamp(1.9rem, 4vw, 2.8rem); margin: 0 0 8px; }
+  .p-meta { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0 0 12px; color: var(--ink-soft); font-size: 0.95rem; }
+  .p-meta span { display: inline-flex; align-items: center; gap: 5px; }
+  .p-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+  .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 0.8rem; font-weight: 700; padding: 5px 11px; border-radius: 999px; background: var(--bg-deep); color: var(--ink-soft); }
+  .badge.cert { background: var(--brand-soft); color: var(--brand); }
+  .badge.plain { background: var(--surface); border: 1px solid var(--line); font-weight: 600; }
+
+  /* Layout */
+  .p-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 36px; align-items: start; }
+  .p-side { position: sticky; top: 92px; }
+  .block { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 26px 28px; margin-bottom: 16px; }
+  .block h2 { font-size: 1.4rem; margin: 0 0 14px; }
+  .block.two { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+  .specs .chip { font-size: 0.86rem; padding: 6px 13px; }
+  .facts { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 4px; color: var(--ink-soft); font-size: 0.95rem; }
+  .facts li::before { content: "·"; margin-right: 8px; color: var(--brand); font-weight: 800; }
+  .bio { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
+  .bio p:first-child { white-space: pre-line; margin-top: 0; }
+  .photos { display: flex; gap: 10px; overflow-x: auto; margin: 0 0 16px; }
+  .photos img { border-radius: 14px; flex: none; object-fit: cover; }
+  .soft { background: var(--bg); border-radius: var(--radius); padding: 14px 18px; color: var(--ink-soft); }
+  .soft p { margin: 0; }
+  .soft p + p { margin-top: 8px; }
+
+  .outcomes { display: grid; gap: 10px; margin-bottom: 16px; }
+  .outcome { display: flex; gap: 14px; align-items: center; background: var(--brand-tint); border-radius: var(--radius); padding: 12px 16px; }
+  .outcome b { font-family: var(--font-display); font-size: 1.7rem; color: var(--brand); font-weight: 600; min-width: 64px; }
+  .review { border-top: 1px solid var(--line); padding: 14px 0 4px; }
+  .review p { margin: 6px 0 0; }
+
+  .price-list { list-style: none; padding: 0; margin: 0; }
+  .price-list li { display: grid; grid-template-columns: 1fr auto; gap: 2px 16px; padding: 12px 0; border-top: 1px solid var(--line); }
+  .price-list li:first-child { border-top: 0; padding-top: 0; }
+  .pl-price { text-align: right; }
+  .pl-price b { font-family: var(--font-display); font-size: 1.25rem; font-weight: 600; margin-right: 6px; }
+  .pl-when { grid-column: 1 / -1; color: var(--ink-faint); }
+  .pl-when .chip { margin: 2px 0 0; }
+
+  .creds { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+  .creds li { display: flex; flex-direction: column; }
+  .about-profile { background: transparent; border-style: dashed; }
+  .about-profile h2 { font-size: 1.1rem; font-family: var(--font); font-weight: 700; }
+  .direct a { font-weight: 600; }
+
+  /* Decision card */
+  .decide { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 24px; box-shadow: var(--shadow-lg); }
+  .d-price { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+  .d-price b { font-family: var(--font-display); font-size: 2.3rem; font-weight: 600; line-height: 1; }
+  .d-price span { color: var(--ink-soft); font-size: 0.92rem; }
+  .d-checked { flex-basis: 100%; font-size: 0.8rem !important; color: var(--ink-faint) !important; }
+  .d-avail { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 16px 0 20px; padding: 14px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .status { font-size: 0.8rem; font-weight: 700; padding: 4px 11px; border-radius: 999px; white-space: nowrap; }
+  .status.accepting { background: #d5f0e4; color: #1b6b4c; }
+  .status.waitlist { background: var(--warn-bg); color: var(--warn-ink); }
+  .status.full, .status.unknown { background: var(--bg-deep); color: var(--ink-soft); }
+  .d-cta { width: 100%; }
+  .d-free { text-align: center; font-size: 0.85rem; color: var(--ink-soft); margin: 10px 0 18px; }
+  .d-steps { margin: 0 0 12px; padding-left: 20px; font-size: 0.9rem; display: grid; gap: 4px; }
+  .d-steps li::marker { color: var(--brand); font-weight: 700; }
+  .d-alt { margin: 0; }
+
+  /* Phone bar */
+  .cta-bar { display: none; }
+
+  @media (max-width: 900px) {
+    .p-grid { grid-template-columns: 1fr; gap: 0; }
+    /* The decision card comes straight after the header on phones and tablets. */
+    .p-side { position: static; order: -1; margin-bottom: 16px; }
+    .decide { box-shadow: var(--shadow); }
+    .cta-bar {
+      display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line);
+      box-shadow: 0 -6px 24px rgba(23, 38, 43, 0.1); transition: transform 0.25s var(--ease);
+    }
+    .cta-bar.away { transform: translateY(110%); }
+    .cta-bar > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+    .cta-bar b { font-family: var(--font-display); font-size: 1.3rem; font-weight: 600; }
+    .cta-bar .status { font-size: 0.72rem; padding: 2px 8px; }
+    .cta-bar .btn { flex: none; padding: 12px 18px; }
+    :global(body:has(.cta-bar)) { padding-bottom: 80px; }
+  }
+  @media (max-width: 640px) {
+    .p-head { grid-template-columns: 72px 1fr; gap: 16px; padding: 12px 0 20px; align-items: start; }
+    .p-photo { width: 72px; height: 72px; border-radius: 20px; }
+    .mono { font-size: 1.5rem; }
+    .block { padding: 20px 18px; border-radius: var(--radius); }
+    .block.two { grid-template-columns: 1fr; gap: 8px; }
+    .decide { padding: 20px 18px; }
+  }
+</style>

@@ -17,6 +17,7 @@ import { loadCandidates } from "../../_lib/candidates.ts";
 import { rankCandidates, widenSuggestions, type MatchIntake } from "../../_lib/matching.ts";
 import { assessSeverity } from "../../_lib/severity.ts";
 import { answerSummary } from "../../_lib/summary.ts";
+import { previewRefs, previewSecret } from "../../_lib/preview.ts";
 import { ownerMatchesEmail, sendEmail, simpleEmail, trainerLeadEmail } from "../../_lib/email.ts";
 import { approveClaim } from "../../_lib/claims.ts";
 
@@ -58,9 +59,32 @@ const ROUTES: Record<string, Handler> = {
     const candidates = await loadCandidates(ctx.env, intake.metro_id);
     const { eligible, excluded } = rankCandidates(mi, candidates);
     const slim = (t: any) => ({ id: t.id, slug: t.slug, business_name: t.business_name, plan: t.plan, leads_this_month: t.leads_this_month, phone: t.phone });
+
+    // The owner saw anonymous refs before submitting; turn them back into slugs so ops can see where
+    // their picks differ from what was shown and hearted. A ref with no match (the trainer was
+    // unpublished since, or the key changed) is only counted.
+    let preview: { shown: string[]; liked: string[]; unresolved: number; level: number | null; eligible: number | null } | null = null;
+    const shownRefs: string[] = Array.isArray(a.preview_shown) ? a.preview_shown : [];
+    const likedRefs: string[] = Array.isArray(a.liked) ? a.liked : [];
+    if (shownRefs.length) {
+      const secret = previewSecret(ctx.env);
+      const refs = secret ? await previewRefs(secret, candidates.map((c) => c.slug)) : new Map<string, string>();
+      const slugOf = new Map([...refs].map(([slug, ref]) => [ref, slug]));
+      const resolve = (xs: string[]) => xs.map((r) => slugOf.get(r)).filter((s): s is string => !!s);
+      const shown = resolve(shownRefs);
+      preview = { shown, liked: resolve(likedRefs), unresolved: shownRefs.length - shown.length, level: a.preview_level ?? null, eligible: a.preview_eligible ?? null };
+    }
+
     return json({
       intake,
       summary: answerSummary({ ...a, travel_miles: mi.travel_miles }),
+      preview,
+      sources: a.sources ?? {},
+      bite_detail: a.bite_detail ?? null,
+      notes: a.notes ?? null,
+      owner_words: a.owner_words ?? null,
+      ai_risk: a.ai_risk ?? null,
+      ai_risk_reason: (a.severity_reasons ?? []).find((r: string) => r.startsWith("raised by description:")) ?? null,
       location_known: mi.lat != null,
       eligible: eligible.slice(0, 15).map((s) => ({ ...slim(s.trainer), score: s.score, parts: s.parts, distance_miles: s.distance_miles, reason_text: s.reason_text })),
       excluded: excluded.filter((e) => e.trainer.specialties.some((s) => mi.problems.includes(s.problem_code))).map((e) => ({ ...slim(e.trainer), reasons: e.reasons })),

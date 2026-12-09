@@ -1,6 +1,8 @@
 ---
 // "Ask about your dog" box (generative search v0): the owner's own words fill in the intake.
 // Results are never indexed; the static pages stay the search-engine surface.
+// With JavaScript the text travels to /match in sessionStorage, so it never sits in a URL (history,
+// referrers, logs). Without JavaScript the form still submits ?ask=, which /match strips at once.
 interface Props {
   placeholder?: string;
 }
@@ -16,3 +18,19 @@ const { placeholder = "e.g. My 2-year-old rescue lunges at other dogs on walks. 
   <button class="btn" type="submit">Find trainers</button>
 </form>
 )}
+
+<script>
+  for (const form of document.querySelectorAll<HTMLFormElement>("form[data-ask]")) {
+    form.addEventListener("submit", (e) => {
+      const text = form.querySelector("textarea")?.value.trim() ?? "";
+      if (!text) return; // an empty box goes to /match as a plain visit
+      try {
+        sessionStorage.setItem("intake_ask", text.slice(0, 600));
+      } catch {
+        return; // storage blocked: fall back to ?ask=
+      }
+      e.preventDefault();
+      location.href = "/match?from=ask";
+    });
+  }
+</script>

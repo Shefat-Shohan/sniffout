@@ -24,7 +24,13 @@
         "--binding",
         "SUPABASE_SERVICE_ROLE_KEY=local-test-key",
         "--binding",
-        "PUBLIC_FEATURE_ALL=true"
+        "PUBLIC_FEATURE_ALL=true",
+        "--binding",
+        "METRO_SLUG=austin-tx",
+        "--binding",
+        "PARSE_FIXTURES=true",
+        "--binding",
+        "PREVIEW_SECRET=dev-only"
       ],
       "port": 8788
     },

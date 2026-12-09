@@ -1,33 +1,40 @@
 // Human-readable intake answers, for the trainer lead email, the ops panel and the trainer portal.
-import { FORMATS, problemLabel } from "../../site/src/lib/config.ts";
+import { problemLabel } from "../../site/src/lib/config.ts";
+import { ANSWER_LABELS as L, answerLabel, BITE_DETAIL_LABELS, RISK_FLAG_LABELS, type RiskFlag } from "../../site/src/lib/intake-labels.ts";
+import { RAISING_RISK_FLAGS } from "../../site/src/lib/severity.ts";
 
-const L: Record<string, Record<string, string>> = {
-  bite: { no: "No", no_break: "Yes, skin not broken", skin_broken: "Yes, skin broken", deep_repeated: "Yes, deep or repeated bites", not_sure: "Not sure" },
-  household: { children: "Children", vulnerable_adults: "Older or vulnerable adults", other_dogs: "Other dogs", cats_other: "Cats or other pets", none: "None of these" },
-  onset: { always: "Always been this way", gradual: "Built up over time", sudden: "Suddenly, in the last few weeks" },
-  age: { under_6m: "Under 6 months", "6_12m": "6–12 months", "1_3y": "1–3 years", "3_8y": "3–8 years", over_8y: "Over 8 years" },
-  weight: { under_25: "Under 25 lb", "25_60": "25–60 lb", over_60: "Over 60 lb" },
-  method: { reward_only: "Reward-based only", any: "Open to any method", not_sure: "Not sure" },
-  budget: {
-    session_under_100: "Under $100 a session", session_100_150: "$100–150 a session", session_over_150: "Over $150 a session",
-    bt_under_2000: "Under $2,000 (board-and-train)", bt_2000_3500: "$2,000–3,500 (board-and-train)", bt_over_3500: "Over $3,500 (board-and-train)",
-  },
-  timing: { week: "Within a week", month: "Within a month", flexible: "Flexible" },
-};
-
-const fmt = (code: string) => (code === "any" ? "No preference" : (FORMATS.find((f) => f.code === code)?.label ?? code));
+function biteDetail(d: unknown): string | null {
+  if (!d || typeof d !== "object") return null;
+  const { who, when } = d as { who?: string; when?: string };
+  const parts = [
+    who && who in BITE_DETAIL_LABELS.who ? `Bitten: ${BITE_DETAIL_LABELS.who[who as keyof typeof BITE_DETAIL_LABELS.who].toLowerCase()}` : null,
+    when && when in BITE_DETAIL_LABELS.when ? BITE_DETAIL_LABELS.when[when as keyof typeof BITE_DETAIL_LABELS.when].toLowerCase() : null,
+  ].filter(Boolean);
+  return parts.length ? parts.join(", ") : null;
+}
 
 export function answerSummary(a: Record<string, any>): [string, string][] {
-  return [
+  const rows: [string, string][] = [
     ["Wants help with", (a.problems ?? []).map(problemLabel).join(", ")],
     ["Bite history", L.bite[a.bite] ?? a.bite],
     ["Lives with or visits", (a.household ?? []).map((h: string) => L.household[h] ?? h).join(", ")],
     ["Started", L.onset[a.onset] ?? a.onset],
     ["Dog", [L.age[a.age], a.breed, L.weight[a.weight]].filter(Boolean).join(", ")],
-    ["Format", fmt(a.format)],
+    ["Format", a.format == null ? a.format : answerLabel("format", a.format)],
     ["Methods", L.method[a.method] ?? a.method],
     ["Budget", L.budget[a.budget] ?? a.budget],
     ["Location", `ZIP ${a.zip}, up to ${a.travel_miles} miles`],
     ["Start", L.timing[a.timing] ?? a.timing],
   ];
+  // Optional extras, shown only when the owner gave them. Sources and preview data stay out:
+  // they are for ops, not for the trainers who read this.
+  const dogName = typeof a.dog_name === "string" ? a.dog_name.trim() : "";
+  if (dogName) rows.unshift(["Dog's name", dogName]);
+  const bite = biteDetail(a.bite_detail);
+  if (bite) rows.splice(rows.findIndex(([k]) => k === "Bite history") + 1, 0, ["Bite details", bite]);
+  if (typeof a.notes === "string" && a.notes.trim()) rows.push(["Note from the owner", a.notes.trim()]);
+  if (typeof a.owner_words === "string" && a.owner_words.trim()) rows.push(["In their words", a.owner_words.trim()]);
+  // Only the flags that can lift severity are worth a row; "none" and sudden_change change nothing.
+  if (typeof a.ai_risk === "string" && RAISING_RISK_FLAGS.has(a.ai_risk)) rows.push(["Raised by description", RISK_FLAG_LABELS[a.ai_risk as RiskFlag]]);
+  return rows;
 }

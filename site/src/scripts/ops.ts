@@ -1,6 +1,7 @@
 // Ops panel (/ops): intake queue with suggested matches, verification queue, moderation, claims,
 // correction requests and gate metrics. All data goes through /api/ops/* (checked against ops_users).
 import { $, $$, api, busy, date, esc, requireSession, signOut, toast } from "./client.ts";
+import { SOURCE_LABELS, type Source } from "../lib/intake-labels.ts";
 
 const root = $("#ops");
 const TABS = ["Intakes", "Verify", "Reviews", "Claims", "Requests", "Stats"] as const;
@@ -50,6 +51,23 @@ async function intakes(view: HTMLElement) {
     </tbody></table>`;
 }
 
+// Answers that didn't come from an owner's tap get a badge, so ops knows which ones to confirm.
+const SOURCE_ROWS: Record<string, string[]> = {
+  "Wants help with": ["problems"], "Bite history": ["bite"], "Lives with or visits": ["household"], Started: ["onset"],
+  Dog: ["age", "weight"], Format: ["format"], Methods: ["method"], Budget: ["budget"], Location: ["travel_miles"], Start: ["timing"],
+};
+const sourceBadges = (row: string, sources: Record<string, Source>) =>
+  [...new Set((SOURCE_ROWS[row] ?? []).map((f) => sources?.[f]).filter((s): s is Source => !!s && s !== "owner"))]
+    .map((s) => ` <span class="chip neutral">${esc(SOURCE_LABELS[s] ?? s)}</span>`).join("");
+
+type PreviewSeen = { shown: string[]; liked: string[]; unresolved: number; level: number | null; eligible: number | null } | null;
+const previewMarks = (slug: string, p: PreviewSeen) =>
+  !p ? "" : (p.shown.includes(slug) ? ' <span class="chip neutral">Shown to owner</span>' : "") + (p.liked.includes(slug) ? ' <span class="chip">Owner hearted</span>' : "");
+const previewNote = (p: PreviewSeen) =>
+  !p ? "" : `<p class="small muted">Before submitting, the owner saw ${p.shown.length + p.unresolved} likely match${p.shown.length + p.unresolved === 1 ? "" : "es"}${
+    p.level ? ` (level ${p.level}, ${p.eligible ?? "?"} eligible then)` : ""}: ${esc(p.shown.join(", ") || "none we can still identify")}${
+    p.unresolved ? ` and ${p.unresolved} no longer listed` : ""}. Hearted: ${esc(p.liked.join(", ") || "none")}. If your picks differ, say why in the notes.</p>`;
+
 async function intakeDetail(view: HTMLElement, id: string) {
   const d = await api<any>(`/api/ops/intake?id=${encodeURIComponent(id)}`);
   const i = d.intake;
@@ -62,7 +80,8 @@ async function intakeDetail(view: HTMLElement, id: string) {
     ${i.vet_note ? `<p class="notice">Sudden onset: the owner was told to book a vet check.</p>` : ""}
     ${i.answers?.requested_trainer ? `<p class="notice info">Came from the profile of <a href="/trainers/${esc(i.answers.requested_trainer)}" target="_blank">${esc(i.answers.requested_trainer)}</a>.</p>` : ""}
     ${!d.location_known ? `<p class="notice danger">ZIP ${esc(i.answers.zip)} isn't in zip_centroids, so distance filters are off. Check distances by hand.</p>` : ""}
-    <table class="data">${d.summary.map(([k, v]: [string, string]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join("")}</table>
+    <table class="data">${d.summary.map(([k, v]: [string, string]) => `<tr><th>${esc(k)}</th><td>${esc(v)}${sourceBadges(k, d.sources)}</td></tr>`).join("")}</table>
+    ${previewNote(d.preview)}
 
     ${sent ? `<h3>Sent</h3><ul>${i.matches.map((m: any) => `<li>${esc(m.trainers?.business_name)}: ${esc(m.reason_text)}${m.ops_note ? ` <span class="muted">(${esc(m.ops_note)})</span>` : ""}</li>`).join("")}</ul>` : `
     <h3>Suggested matches</h3>
@@ -72,7 +91,7 @@ async function intakeDetail(view: HTMLElement, id: string) {
       <table class="data"><thead><tr><th></th><th>Trainer</th><th>Score</th><th>Reason line (max 90)</th><th>Why changed</th></tr></thead><tbody>
       ${d.eligible.map((s: any, k: number) => `<tr>
         <td><input type="checkbox" name="pick" value="${s.id}" ${k < 3 ? "checked" : ""}/></td>
-        <td><a href="/trainers/${esc(s.slug)}" target="_blank">${esc(s.business_name)}</a><br><span class="small muted">${s.distance_miles ?? "?"} mi · ${esc(s.plan)} · ${s.leads_this_month} leads this month${s.phone ? ` · ${esc(s.phone)}` : ""}</span></td>
+        <td><a href="/trainers/${esc(s.slug)}" target="_blank">${esc(s.business_name)}</a>${previewMarks(s.slug, d.preview)}<br><span class="small muted">${s.distance_miles ?? "?"} mi · ${esc(s.plan)} · ${s.leads_this_month} leads this month${s.phone ? ` · ${esc(s.phone)}` : ""}</span></td>
         <td title="${esc(Object.entries(s.parts).map(([k, v]) => `${k} ${Math.round((v as number) * 100)}%`).join(", "))}">${s.score}</td>
         <td><input name="reason-${s.id}" value="${esc(s.reason_text)}" maxlength="90" style="width:100%"/></td>
         <td><input name="note-${s.id}" placeholder="optional" style="width:100%"/></td></tr>`).join("") || `<tr><td colspan="5">No eligible trainers.</td></tr>`}

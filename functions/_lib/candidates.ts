@@ -4,7 +4,7 @@ import { db } from "./db.ts";
 import type { MatchCandidate } from "./matching.ts";
 
 const SELECT = [
-  "id,slug,business_name,website,phone,email,service_radius_miles,publish_status,metro_id,lat,lng",
+  "id,slug,business_name,website,phone,email,service_radius_miles,publish_status,metro_id,lat,lng,base_area",
   "trainer_formats(format)",
   "trainer_specialties(problem_code,evidence_quote,source)",
   "methods(declared_approach,tools_used)",
@@ -56,6 +56,7 @@ export async function loadCandidates(env: Env, metroId: string | null, now = new
       email: r.email,
       lat: r.lat,
       lng: r.lng,
+      base_area: r.base_area ?? null,
       service_radius_miles: r.service_radius_miles,
       formats: (r.trainer_formats ?? []).map((f: { format: string }) => f.format),
       specialties: r.trainer_specialties ?? [],
@@ -70,4 +71,21 @@ export async function loadCandidates(env: Env, metroId: string | null, now = new
       publish_status: r.publish_status,
     };
   });
+}
+
+// Per-isolate cache for the owner-facing /match preview, which runs on every answer change. It caps
+// Supabase at 3 queries per metro per 5 minutes per isolate. A lead counted in the last few minutes may
+// not show yet; ops re-checks everything with loadCandidates() before sending, so the lag is harmless.
+const CACHE_MS = 5 * 60_000;
+const cache = new Map<string, { at: number; rows: Promise<Candidate[]> }>();
+type Candidate = MatchCandidate & { email: string | null };
+
+export function loadCandidatesCached(env: Env, metroId: string, now = new Date()): Promise<Candidate[]> {
+  const hit = cache.get(metroId);
+  if (hit && now.getTime() - hit.at < CACHE_MS) return hit.rows;
+  // The promise is cached, so requests arriving together share one load; a failed load is not kept.
+  const rows = loadCandidates(env, metroId, now);
+  cache.set(metroId, { at: now.getTime(), rows });
+  rows.catch(() => cache.get(metroId)?.rows === rows && cache.delete(metroId));
+  return rows;
 }

@@ -34,6 +34,9 @@ export interface MatchCandidate {
   leads_this_month: number;
   median_reply_hours: number | null;
   publish_status: string;
+  // Shown publicly ("South Austin"). Optional because ops matching never needs it; the /match preview
+  // shows it instead of coordinates, since many trainers work from home.
+  base_area?: string | null;
 }
 
 export interface Scored {
@@ -72,7 +75,8 @@ const fresh = (t: MatchCandidate, now: Date) =>
     ? t.availability
     : null;
 
-const isBehaviourPro = (t: MatchCandidate) => t.credentials.some((c) => c.status === "verified" && BEHAVIOUR_CREDENTIAL.test(c.type));
+// Exported so the /match preview's card headline uses the same test for "behaviour consultant".
+export const isBehaviourPro = (t: MatchCandidate) => t.credentials.some((c) => c.status === "verified" && BEHAVIOUR_CREDENTIAL.test(c.type));
 const hasTierA = (t: MatchCandidate) => t.credentials.some((c) => c.status === "verified" && c.tier === "A");
 const covered = (t: MatchCandidate, problems: string[]) => problems.filter((p) => t.specialties.some((s) => s.problem_code === p));
 
@@ -254,5 +258,41 @@ export function widenSuggestions(intake: MatchIntake, excluded: Excluded[]): str
   }
   const fmt = count(/doesn't offer/);
   if (fmt) out.push(`${fmt} more with a different format`);
+  return out;
+}
+
+export interface WidenOption {
+  kind: "travel" | "virtual" | "format_any";
+  count: number; // trainers eligible after the patch who weren't before
+  label: string;
+  patch: { travel_miles?: number; format?: string };
+}
+
+/**
+ * One-tap ways for an owner to widen their search (the /match preview). Unlike widenSuggestions, each
+ * option is a real patch to the answers, re-ranked through every hard filter, so the count is exactly
+ * what the owner gets if they tap it. Only options that add someone are returned.
+ */
+export function widenOptions(intake: MatchIntake, candidates: MatchCandidate[], now = new Date()): WidenOption[] {
+  const before = new Set(rankCandidates(intake, candidates, now).eligible.map((s) => s.trainer.id));
+  const extra = (patch: WidenOption["patch"]) =>
+    rankCandidates({ ...intake, ...patch }, candidates, now).eligible.filter((s) => !before.has(s.trainer.id)).length;
+  const bt = intake.format === "board_and_train";
+  const out: WidenOption[] = [];
+
+  // Distance doesn't apply to online training, and 30 miles is the widest travel answer.
+  if (intake.travel_miles < 30 && intake.format !== "virtual") {
+    const count = extra({ travel_miles: 30 });
+    if (count) out.push({ kind: "travel", count, label: `Include ${count} more within 30 miles`, patch: { travel_miles: 30 } });
+  }
+  // Board-and-train can't happen online, and its budget bands don't carry over to other formats.
+  if (!bt && intake.format !== "virtual") {
+    const count = extra({ format: "virtual" });
+    if (count) out.push({ kind: "virtual", count, label: `Include ${count} more who ${count === 1 ? "trains" : "train"} online`, patch: { format: "virtual" } });
+  }
+  if (!bt && intake.format !== "any") {
+    const count = extra({ format: "any" });
+    if (count) out.push({ kind: "format_any", count, label: `Include ${count} more with any format`, patch: { format: "any" } });
+  }
   return out;
 }
