@@ -207,6 +207,8 @@ const place = `${TEST_METRO.name}, ${TEST_METRO.state}`;
   if (variant !== "ai" && variant !== "plain") variant = Math.random() < 0.5 ? "ai" : "plain";
   if (!aiSearch) variant = "plain";
   sessionStorage.setItem("intake_variant", variant);
+  // Owners who already picked a problem (homepage finder, problem links) go straight to the questions.
+  if (params.get("problem") && !asked) variant = "plain";
   let started = false;
   const markStarted = () => {
     if (started) return;
@@ -220,6 +222,9 @@ const place = `${TEST_METRO.name}, ${TEST_METRO.state}`;
     const box = form.querySelector(`input[name=problems][value="${CSS.escape(pre)}"]`);
     if (box) box.checked = true;
   }
+  // ...and the homepage finder's ZIP code.
+  const preZip = params.get("zip");
+  if (preZip && /^\d{5}$/.test(preZip)) form.elements.zip.value = preZip;
 
   const values = (name) => [...form.querySelectorAll(`input[name="${name}"]:checked`)].map((x) => x.value);
   const value = (name) => form.elements[name]?.value?.trim?.() ?? "";

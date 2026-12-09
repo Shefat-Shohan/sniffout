@@ -4,6 +4,7 @@ import "../styles/global.css";
 import { SITE_NAME, TEST_METRO } from "../lib/config.ts";
 import { usingSampleData } from "../lib/data.ts";
 import SentryLoader from "../components/SentryLoader.astro";
+import LogoMark from "../components/art/LogoMark.astro";
 
 interface Crumb { name: string; href: string }
 interface Props {
@@ -23,6 +24,8 @@ const { title, description, noindex = false, canonicalPath, crumbs = [], jsonLd 
 const site = Astro.site ?? new URL("https://example.com");
 const canonical = new URL(canonicalPath ?? Astro.url.pathname, site).href;
 const metroHub = `/${TEST_METRO.slug}/dog-trainers`;
+const here = Astro.url.pathname;
+const current = (href: string) => (here === href ? "page" : undefined);
 
 const breadcrumbLd = crumbs.length
   ? [{
@@ -55,13 +58,27 @@ const ld = [...breadcrumbLd, ...jsonLd];
     {usingSampleData && <div class="sample-banner">Development build: every trainer on this site is fake sample data.</div>}
     <header class="site-header">
       <div class="wrap">
-        <a class="logo" href="/">{SITE_NAME}</a>
+        <a class="logo" href="/" aria-label={`${SITE_NAME} home`}><LogoMark />{SITE_NAME}</a>
         <nav class="nav" aria-label="Main">
-          <a href="/match">Find a trainer</a>
-          <a href={metroHub}>{TEST_METRO.name} trainers</a>
-          <a href="/for-trainers">For trainers</a>
-          <a href="/about">About</a>
+          <a href={metroHub} aria-current={current(metroHub)}>Browse trainers</a>
+          {FEATURES.GROWTH_PAGES && <a href="/dog-training-cost" aria-current={current("/dog-training-cost")}>Costs</a>}
+          <a href="/for-trainers" aria-current={current("/for-trainers")}>For trainers</a>
+          <a href="/about" aria-current={current("/about")}>About</a>
+          <a class="btn" href="/match">Get matched</a>
         </nav>
+        <details class="menu">
+          <summary aria-label="Menu">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+          </summary>
+          <div class="menu-panel">
+            <a href={metroHub}>Browse {TEST_METRO.name} trainers</a>
+            {FEATURES.GROWTH_PAGES && <a href="/dog-training-cost">What training costs</a>}
+            {FEATURES.GROWTH_PAGES && <a href="/guides">Guides</a>}
+            <a href="/for-trainers">For trainers</a>
+            <a href="/about">About</a>
+            <a class="btn" href="/match">Get matched</a>
+          </div>
+        </details>
       </div>
     </header>
     <main class="wrap">
@@ -79,20 +96,40 @@ const ld = [...breadcrumbLd, ...jsonLd];
     </main>
     <footer class="site-footer">
       <div class="wrap cols">
-        <div>
-          <strong>{SITE_NAME}</strong><br />
-          Dog trainers matched to your dog's problem. No commission, ever.
+        <div class="brand-col">
+          <a class="logo" href="/"><LogoMark />{SITE_NAME}</a>
+          <p>Dog trainers matched to your dog's problem, with verified prices and current openings. No commission, ever.</p>
+          <p class="small">We give matching guidance, not a diagnosis. If a person has been hurt, get medical care first.</p>
         </div>
         <div>
-          <a href="/about">About us</a> · <a href="/for-trainers">For trainers</a> ·
-          {FEATURES.TRAINER_TOOLS && <><a href="/portal">Trainer sign-in</a> ·{" "}</>}
-          {FEATURES.GROWTH_PAGES && <><a href="/guides">Guides</a> · <a href="/dog-training-cost">Training costs</a> ·{" "}</>}
-          <a href="/trainer-request">Correct a listing</a> ·
-          <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a>
+          <h4>Owners</h4>
+          <ul>
+            <li><a href="/match">Get 3 matches</a></li>
+            <li><a href={metroHub}>{TEST_METRO.name} trainers</a></li>
+            {FEATURES.GROWTH_PAGES && <li><a href="/dog-training-cost">Training costs</a></li>}
+            {FEATURES.GROWTH_PAGES && <li><a href="/guides">Guides</a></li>}
+          </ul>
         </div>
-        <div class="small">
-          We give matching guidance, not a diagnosis. If a person has been hurt, get medical care first.
+        <div>
+          <h4>Trainers</h4>
+          <ul>
+            <li><a href="/for-trainers">Join as a trainer</a></li>
+            {FEATURES.TRAINER_TOOLS && <li><a href="/portal">Trainer sign-in</a></li>}
+            <li><a href="/trainer-request">Correct a listing</a></li>
+          </ul>
         </div>
+        <div>
+          <h4>Company</h4>
+          <ul>
+            <li><a href="/about">About us</a></li>
+            <li><a href="/privacy">Privacy</a></li>
+            <li><a href="/terms">Terms</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="wrap legal">
+        <span>© {new Date().getFullYear()} {SITE_NAME}</span>
+        <span>Prices and openings are checked by our team and dated on every profile.</span>
       </div>
     </footer>
   </body>

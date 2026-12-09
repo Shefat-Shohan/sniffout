@@ -3,6 +3,7 @@ import Base from "../../layouts/Base.astro";
 import TrainerCard from "../../components/TrainerCard.astro";
 import AskBox from "../../components/AskBox.astro";
 import FeaturedStrip from "../../components/FeaturedStrip.astro";
+import ProblemIcon from "../../components/art/ProblemIcon.astro";
 import { FEATURES } from "../../lib/features.ts";
 import { CREDENTIAL_TIERS, FORMATS, FORMAT_PAGES, PROBLEMS, PROBLEM_PAGES, THRESHOLDS, type Metro } from "../../lib/config.ts";
 import { getMetroTrainers, getMetros } from "../../lib/data.ts";
@@ -19,6 +20,11 @@ const stats = pageStats(trainers);
 const place = `${metro.name}, ${metro.state}`;
 const indexable = stats.trainerCount >= THRESHOLDS.metroHub;
 const path = `/${metro.slug}/dog-trainers`;
+
+// Problems most trainers here handle come first; the rest sit behind "Show all".
+const problemCount = (code: string) => trainers.filter((t) => t.specialties.some((s) => s.problem_code === code)).length;
+const problems = [...PROBLEMS].sort((a, b) => problemCount(b.code) - problemCount(a.code));
+const PRICE = { min: 60, max: 250, step: 10 };
 ---
 <Base
   title={`Dog Trainers in ${place}: Verified Prices and Openings`}
@@ -27,105 +33,489 @@ const path = `/${metro.slug}/dog-trainers`;
   canonicalPath={path}
   crumbs={[{ name: "Home", href: "/" }, { name: `${metro.name} dog trainers`, href: path }]}
 >
-  <h1 style="margin-top:20px">Dog trainers in {place}</h1>
-  <p class="muted">
-    Every trainer below was checked by our team. Prices are all-in and dated; openings older than 45 days are hidden.{" "}
-    {stats.latestPriceCheck && <>Prices last verified {dateLabel(stats.latestPriceCheck)}.</>}
-  </p>
+  <section class="hub-head">
+    <div>
+      <span class="eyebrow">{place}{stats.latestPriceCheck && <> · prices checked {dateLabel(stats.latestPriceCheck)}</>}</span>
+      <h1>Dog trainers in {metro.name}</h1>
+      <p class="lede">Every trainer here was checked by our team. Prices are all-in and dated, and openings older than 45 days are hidden.</p>
+    </div>
+    <dl class="head-stats">
+      <div><dt>Trainers</dt><dd>{stats.trainerCount}</dd></div>
+      {stats.sessionMedian !== null && <div><dt>Typical session</dt><dd>{money(stats.sessionMedian)}</dd></div>}
+      {stats.sessionMin !== null && <div><dt>Price range</dt><dd>{money(stats.sessionMin)}–{money(stats.sessionMax!)}</dd></div>}
+      <div><dt>Taking clients</dt><dd>{stats.accepting}</dd></div>
+    </dl>
+  </section>
 
-  <div class="stats">
-    <div class="stat"><b>{stats.trainerCount}</b><span>trainers listed</span></div>
-    {stats.sessionMedian !== null && <div class="stat"><b>{money(stats.sessionMedian)}</b><span>median private session</span></div>}
-    {stats.sessionMin !== null && <div class="stat"><b>{money(stats.sessionMin)}–{money(stats.sessionMax!)}</b><span>private session range</span></div>}
-    <div class="stat"><b>{stats.accepting}</b><span>accepting new clients</span></div>
+  <div class="hub">
+    <!-- Filters: a sidebar on desktop, a slide-up panel on phones -->
+    <aside class="fpanel" id="fpanel" aria-label="Filter trainers">
+      <div class="fpanel-head">
+        <h2>Filters</h2>
+        <button type="button" class="linkbtn" id="reset">Clear all</button>
+        <button type="button" class="close" id="close-filters" aria-label="Close filters">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
+      </div>
+
+      <form id="filters" class="fform" onsubmit="return false">
+        <label class="search">
+          <span class="visually-hidden">Search by name or area</span>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
+          <input type="search" name="q" placeholder="Name or area" autocomplete="off" />
+        </label>
+
+        <fieldset class="group">
+          <legend>What's going on?</legend>
+          <label class="opt">
+            <input type="radio" name="problem" value="" checked />
+            <span class="opt-body"><span class="opt-icon all">All</span><span>Any problem</span></span>
+          </label>
+          {problems.map((p, i) => (
+            <label class:list={["opt", { extra: i >= 6 }]}>
+              <input type="radio" name="problem" value={p.code} data-label={p.label} />
+              <span class="opt-body">
+                <span class:list={["opt-icon", { behaviour: p.behaviour }]}><ProblemIcon code={p.code} size={16} /></span>
+                <span>{p.label}</span>
+                <span class="n" data-count-for={`problem:${p.code}`}></span>
+              </span>
+            </label>
+          ))}
+          <button type="button" class="more" id="more-problems" aria-expanded="false" data-closed={`Show all ${problems.length} problems`}>Show all {problems.length} problems</button>
+        </fieldset>
+
+        <fieldset class="group">
+          <legend>How you'd like to train</legend>
+          {FORMATS.map((f) => (
+            <label class="check">
+              <input type="checkbox" name="format" value={f.code} data-label={f.label} />
+              <span>{f.label}</span>
+              <span class="n" data-count-for={`format:${f.code}`}></span>
+            </label>
+          ))}
+        </fieldset>
+
+        <fieldset class="group">
+          <legend>Price a session, all-in</legend>
+          <div class="range-row">
+            <span>Up to</span>
+            <output id="max-out" for="max">Any price</output>
+          </div>
+          <input type="range" id="max" name="max" min={PRICE.min} max={PRICE.max} step={PRICE.step} value={PRICE.max} aria-label="Maximum price a session" />
+          <div class="range-ends"><span>${PRICE.min}</span><span>${PRICE.max}+</span></div>
+        </fieldset>
+
+        <fieldset class="group">
+          <legend>Credentials</legend>
+          <div class="seg">
+            <label><input type="radio" name="cred" value="" checked /><span>Any</span></label>
+            <label><input type="radio" name="cred" value="AB" data-label="Training school or exam" /><span>School or exam</span></label>
+            <label><input type="radio" name="cred" value="A" data-label={CREDENTIAL_TIERS.A.label} /><span>Exam only</span></label>
+          </div>
+          <p class="hint">“Exam” means {CREDENTIAL_TIERS.A.blurb.toLowerCase()}.</p>
+        </fieldset>
+
+        <fieldset class="group">
+          <legend class="visually-hidden">Availability</legend>
+          <label class="switch">
+            <input type="checkbox" name="accepting" role="switch" data-label="Taking new clients" />
+            <span class="track" aria-hidden="true"></span>
+            <span>Taking new clients now <span class="n" data-count-for="accepting:on"></span></span>
+          </label>
+        </fieldset>
+      </form>
+
+      <div class="fpanel-foot">
+        <button type="button" class="btn" id="show-results">Show trainers</button>
+      </div>
+
+      <div class="match-cta">
+        <b>Not sure who to pick?</b>
+        <p>Answer 10 quick questions and our team hand-picks 3 trainers for your dog.</p>
+        <a class="btn accent" href="/match">Get 3 matches</a>
+      </div>
+    </aside>
+
+    <section class="results" aria-label="Trainers">
+      <div class="toolbar">
+        <p id="count" aria-live="polite"><b>{trainers.length}</b> trainers</p>
+        <button type="button" class="btn ghost filters-btn" id="open-filters" aria-controls="fpanel">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4" /></svg>
+          Filters <span class="badge" id="active-n" hidden></span>
+        </button>
+        <label class="sort">
+          <span>Sort</span>
+          <select id="sort">
+            <option value="">Recommended</option>
+            <option value="price-asc">Price: low to high</option>
+            <option value="price-desc">Price: high to low</option>
+            <option value="reviews">Most reviews</option>
+            <option value="years">Most experience</option>
+          </select>
+        </label>
+      </div>
+      <div class="active" id="active" hidden></div>
+
+      <FeaturedStrip trainers={trainers} />
+
+      <div class="cards" id="list">
+        {trainers.map((t) => <TrainerCard trainer={t} />)}
+      </div>
+
+      <div id="empty" class="empty" hidden>
+        <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4M8.5 9.5h.01M13.5 9.5h.01M9 13.5c1.2-1 2.8-1 4 0" /></svg>
+        <h3>No trainers match all of these</h3>
+        <p>Try removing a filter, or let our team search for you, including trainers who aren't listed yet.</p>
+        <div class="empty-actions">
+          <button type="button" class="btn secondary" id="reset-2">Clear filters</button>
+          <a class="btn" href="/match">Get matched instead</a>
+        </div>
+      </div>
+
+      {FEATURES.AI_SEARCH && (
+        <div class="ask-wrap">
+          <h2>Describe your dog instead</h2>
+          <AskBox />
+        </div>
+      )}
+
+      <nav class="popular" aria-label="Popular searches">
+        <h2>Popular in {metro.name}</h2>
+        <div>
+          {PROBLEM_PAGES.map((p) => <a href={`/${metro.slug}/${p.slug}`}>{p.noun}</a>)}
+          {FEATURES.GROWTH_PAGES && FORMAT_PAGES.map((p) => <a href={`/${metro.slug}/${p.slug}`}>{p.noun}</a>)}
+          {FEATURES.GROWTH_PAGES && <a href={`/${metro.slug}/dog-training-cost`}>What training costs in {metro.name}</a>}
+        </div>
+      </nav>
+    </section>
   </div>
-
-  <AskBox />
-
-  <p>
-    By problem:
-    {PROBLEM_PAGES.map((p, i) => <>{i > 0 && " · "}<a href={`/${metro.slug}/${p.slug}`}>{p.noun}</a></>)}
-    {FEATURES.GROWTH_PAGES && (
-      <>
-        <br />
-        By format:
-        {FORMAT_PAGES.map((p, i) => <>{i > 0 && " · "}<a href={`/${metro.slug}/${p.slug}`}>{p.noun}</a></>)}
-        · <a href={`/${metro.slug}/dog-training-cost`}>What training costs in {metro.name}</a>
-      </>
-    )}
-  </p>
-
-  <FeaturedStrip trainers={trainers} />
-
-  <form class="filters" id="filters" aria-label="Filter trainers">
-    <label>Problem
-      <select name="problem">
-        <option value="">Any</option>
-        {PROBLEMS.map((p) => <option value={p.code}>{p.label}</option>)}
-      </select>
-    </label>
-    <label>Format
-      <select name="format">
-        <option value="">Any</option>
-        {FORMATS.map((f) => <option value={f.code}>{f.label}</option>)}
-      </select>
-    </label>
-    <label>Credential
-      <select name="tier">
-        <option value="">Any</option>
-        <option value="A">{CREDENTIAL_TIERS.A.label}</option>
-        <option value="AB">{CREDENTIAL_TIERS.A.label} or {CREDENTIAL_TIERS.B.label.toLowerCase()}</option>
-      </select>
-    </label>
-    <label>Max price a session
-      <select name="price">
-        <option value="">Any</option>
-        <option value="100">Up to $100</option>
-        <option value="150">Up to $150</option>
-        <option value="200">Up to $200</option>
-      </select>
-    </label>
-    <label style="flex-direction:row;align-items:center;gap:6px">
-      <input type="checkbox" name="accepting" /> Accepting new clients
-    </label>
-    <span class="small muted" id="count" aria-live="polite"></span>
-  </form>
-
-  <div class="cards" id="list">
-    {trainers.map((t) => <TrainerCard trainer={t} />)}
-  </div>
-  <p id="empty" class="notice info" hidden>No trainers match these filters. Try widening them, or <a href="/match">let us match you</a>.</p>
+  <div class="scrim" id="scrim" hidden></div>
 </Base>
 
 <script>
-  // Client-side filters. Filter states are not separate URLs, so they are never indexed.
+  // Client-side filters. The state lives in the query string so a filtered list can be shared and
+  // survives the back button; the canonical URL stays the plain page, so filter states are never indexed.
   const form = document.getElementById("filters") as HTMLFormElement;
-  const cards = [...document.querySelectorAll<HTMLElement>(".trainer-card")];
-  const count = document.getElementById("count")!;
+  const list = document.getElementById("list")!;
+  const cards = [...list.querySelectorAll<HTMLElement>(".trainer-card")];
+  cards.forEach((c, i) => (c.dataset.order = String(i)));
+  // Paid "Featured" cards follow the same filters, so the strip never shows a trainer the filters rule out.
+  const strip = document.querySelector<HTMLElement>(".featured-strip");
+  const featured = [...(strip?.querySelectorAll<HTMLElement>(".tcard") ?? [])];
+  const countEl = document.getElementById("count")!;
   const empty = document.getElementById("empty")!;
+  const active = document.getElementById("active")!;
+  const activeN = document.getElementById("active-n")!;
+  const max = form.elements.namedItem("max") as HTMLInputElement;
+  const q = form.elements.namedItem("q") as HTMLInputElement;
+  const maxOut = document.getElementById("max-out")!;
+  const sort = document.getElementById("sort") as HTMLSelectElement;
+  const panel = document.getElementById("fpanel")!;
+  const scrim = document.getElementById("scrim")!;
+  const showBtn = document.getElementById("show-results")!;
+  const moreBtn = document.getElementById("more-problems")!;
+  const MAX = Number(max.max);
+
+  type State = { q: string; problem: string; format: string[]; max: number; cred: string; accepting: boolean };
+  const input = (name: string, value: string) => form.querySelector<HTMLInputElement>(`input[name="${name}"][value="${CSS.escape(value)}"]`);
+  const label = (name: string, value: string) => input(name, value)?.dataset.label ?? value;
+
+  function read(): State {
+    const f = new FormData(form);
+    return {
+      q: q.value.trim().toLowerCase(),
+      problem: String(f.get("problem") || ""),
+      format: f.getAll("format").map(String),
+      max: Number(f.get("max") || MAX),
+      cred: String(f.get("cred") || ""),
+      accepting: f.get("accepting") === "on",
+    };
+  }
+
+  /** Does a card pass every filter (optionally ignoring one, for the option counts)? */
+  function passes(d: DOMStringMap, s: State, skip?: keyof State): boolean {
+    const price = d.price ? Number(d.price) : null;
+    return (
+      (skip === "q" || !s.q || d.text!.includes(s.q)) &&
+      (skip === "problem" || !s.problem || d.problems!.split(" ").includes(s.problem)) &&
+      (skip === "format" || !s.format.length || s.format.some((f) => d.formats!.split(" ").includes(f))) &&
+      (skip === "max" || s.max >= MAX || (price !== null && price <= s.max)) &&
+      (skip === "cred" || !s.cred || (d.tier !== "" && s.cred.includes(d.tier!))) &&
+      (skip === "accepting" || !s.accepting || d.status === "accepting")
+    );
+  }
+
+  // Live counts next to each option: how many trainers you'd see if you picked it.
+  function facetCounts(s: State) {
+    form.querySelectorAll<HTMLElement>("[data-count-for]").forEach((el) => {
+      const [name, value] = el.dataset.countFor!.split(":");
+      const test =
+        name === "problem" ? (d: DOMStringMap) => d.problems!.split(" ").includes(value)
+        : name === "format" ? (d: DOMStringMap) => d.formats!.split(" ").includes(value)
+        : (d: DOMStringMap) => d.status === "accepting";
+      const n = cards.filter((c) => passes(c.dataset, s, name as keyof State) && test(c.dataset)).length;
+      el.textContent = String(n);
+      el.closest("label")!.classList.toggle("zero", n === 0);
+    });
+  }
+
+  // Removable chips for each active filter.
+  function chips(s: State) {
+    const out: [string, () => void][] = [];
+    const check = (name: string, value: string, on: boolean) => () => { const el = input(name, value); if (el) el.checked = on; };
+    if (s.q) out.push([`“${s.q}”`, () => (q.value = "")]);
+    if (s.problem) out.push([label("problem", s.problem), check("problem", "", true)]);
+    for (const f of s.format) out.push([label("format", f), check("format", f, false)]);
+    if (s.max < MAX) out.push([`Up to $${s.max}`, () => (max.value = String(MAX))]);
+    if (s.cred) out.push([label("cred", s.cred), check("cred", "", true)]);
+    if (s.accepting) out.push(["Taking new clients", () => ((form.elements.namedItem("accepting") as HTMLInputElement).checked = false)]);
+    active.replaceChildren(
+      ...out.map(([text, undo]) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "achip";
+        b.setAttribute("aria-label", `Remove filter: ${text}`);
+        b.append(text);
+        b.insertAdjacentHTML("beforeend", '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>');
+        b.addEventListener("click", () => { undo(); apply(); });
+        return b;
+      }),
+    );
+    if (out.length > 1) {
+      const all = document.createElement("button");
+      all.type = "button";
+      all.className = "linkbtn";
+      all.textContent = "Clear all";
+      all.addEventListener("click", reset);
+      active.append(all);
+    }
+    active.hidden = out.length === 0;
+    activeN.textContent = String(out.length);
+    activeN.hidden = out.length === 0;
+  }
+
+  function order() {
+    const key = sort.value;
+    const num = (c: HTMLElement, k: string) => Number(c.dataset[k] || 0);
+    // Unpriced trainers always go last when sorting by price.
+    const price = (c: HTMLElement, dir: number) => (c.dataset.price ? dir * Number(c.dataset.price) : Infinity);
+    const by: Record<string, (a: HTMLElement, b: HTMLElement) => number> = {
+      "price-asc": (a, b) => price(a, 1) - price(b, 1),
+      "price-desc": (a, b) => price(a, -1) - price(b, -1),
+      reviews: (a, b) => num(b, "reviews") - num(a, "reviews"),
+      years: (a, b) => num(b, "years") - num(a, "years"),
+    };
+    const recommended = (a: HTMLElement, b: HTMLElement) => num(a, "order") - num(b, "order");
+    list.append(...[...cards].sort((a, b) => (by[key]?.(a, b) || 0) || recommended(a, b)));
+  }
+
+  function writeUrl(s: State) {
+    const p = new URLSearchParams();
+    if (s.q) p.set("q", s.q);
+    if (s.problem) p.set("problem", s.problem);
+    if (s.format.length) p.set("format", s.format.join(","));
+    if (s.max < MAX) p.set("max", String(s.max));
+    if (s.cred) p.set("cred", s.cred);
+    if (s.accepting) p.set("accepting", "1");
+    if (sort.value) p.set("sort", sort.value);
+    const qs = p.toString();
+    history.replaceState(null, "", location.pathname + (qs ? `?${qs}` : "") + location.hash);
+  }
+
+  function readUrl() {
+    const p = new URLSearchParams(location.search);
+    const tick = (name: string, value: string | null) => { if (value) { const el = input(name, value); if (el) el.checked = true; } };
+    q.value = p.get("q") ?? "";
+    tick("problem", p.get("problem"));
+    for (const f of (p.get("format") ?? "").split(",")) tick("format", f);
+    if (p.get("max")) max.value = p.get("max")!;
+    tick("cred", p.get("cred"));
+    if (p.get("accepting")) (form.elements.namedItem("accepting") as HTMLInputElement).checked = true;
+    if ([...sort.options].some((o) => o.value === p.get("sort"))) sort.value = p.get("sort")!;
+    // A problem from the hidden part of the list keeps the list open.
+    if (form.querySelector(".opt.extra input:checked")) showAllProblems(true);
+  }
 
   function apply() {
-    const f = new FormData(form);
-    const problem = f.get("problem") as string;
-    const format = f.get("format") as string;
-    const tier = f.get("tier") as string;
-    const price = Number(f.get("price") || 0);
-    const accepting = f.get("accepting") === "on";
+    const s = read();
     let shown = 0;
     for (const c of cards) {
-      const d = c.dataset;
-      const ok =
-        (!problem || d.problems!.split(" ").includes(problem)) &&
-        (!format || d.formats!.split(" ").includes(format)) &&
-        (!tier || (d.tier !== "" && tier.includes(d.tier!))) &&
-        (!price || (d.price !== "" && Number(d.price) <= price)) &&
-        (!accepting || d.status === "accepting");
+      const ok = passes(c.dataset, s);
       c.hidden = !ok;
       if (ok) shown++;
     }
-    count.textContent = `${shown} of ${cards.length} trainers`;
+    for (const c of featured) c.parentElement!.hidden = !passes(c.dataset, s);
+    if (strip) strip.hidden = featured.every((c) => c.parentElement!.hidden);
+    maxOut.textContent = s.max >= MAX ? "Any price" : `$${s.max}`;
+    countEl.innerHTML = shown === cards.length ? `<b>${shown}</b> trainers` : `<b>${shown}</b> of ${cards.length} trainers`;
+    showBtn.textContent = shown === 1 ? "Show 1 trainer" : `Show ${shown} trainers`;
     empty.hidden = shown > 0;
+    facetCounts(s);
+    chips(s);
+    order();
+    writeUrl(s);
   }
-  form.addEventListener("change", apply);
+
+  function reset() {
+    form.reset();
+    sort.value = "";
+    apply();
+  }
+
+  function showAllProblems(on: boolean) {
+    form.classList.toggle("all-problems", on);
+    moreBtn.setAttribute("aria-expanded", String(on));
+    moreBtn.textContent = on ? "Show fewer" : moreBtn.dataset.closed!;
+  }
+  moreBtn.addEventListener("click", () => showAllProblems(!form.classList.contains("all-problems")));
+
+  // Phones: the filters slide up as a panel.
+  function openPanel(on: boolean) {
+    panel.classList.toggle("open", on);
+    scrim.hidden = !on;
+    document.body.classList.toggle("locked", on);
+    if (on) panel.querySelector<HTMLElement>("#close-filters")?.focus();
+  }
+  document.getElementById("open-filters")!.addEventListener("click", () => openPanel(true));
+  document.getElementById("close-filters")!.addEventListener("click", () => openPanel(false));
+  showBtn.addEventListener("click", () => { openPanel(false); list.scrollIntoView({ behavior: "smooth", block: "start" }); });
+  scrim.addEventListener("click", () => openPanel(false));
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && panel.classList.contains("open")) openPanel(false); });
+
+  document.getElementById("reset")!.addEventListener("click", reset);
+  document.getElementById("reset-2")!.addEventListener("click", reset);
+  form.addEventListener("input", apply);
+  sort.addEventListener("change", apply);
+  readUrl();
   apply();
 </script>
+
+<style>
+  /* ---------- Head ---------- */
+  .hub-head { display: grid; grid-template-columns: 1.4fr 1fr; gap: 32px; align-items: end; padding: 28px 0 32px; }
+  .hub-head h1 { margin: 10px 0 12px; }
+  .hub-head .lede { margin: 0; font-size: 1.05rem; }
+  .head-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0; }
+  .head-stats div { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
+  .head-stats dt { font-size: 0.8rem; color: var(--ink-soft); }
+  .head-stats dd { margin: 2px 0 0; font-family: var(--font-display); font-size: 1.5rem; font-weight: 600; line-height: 1.2; }
+
+  /* ---------- Layout ---------- */
+  .hub { display: grid; grid-template-columns: 290px 1fr; gap: 32px; align-items: start; }
+  .results { min-width: 0; }
+
+  /* ---------- Filter panel ---------- */
+  .fpanel { position: sticky; top: 88px; max-height: calc(100vh - 104px); overflow-y: auto; overflow-x: hidden; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 20px; scrollbar-width: thin; }
+  .fpanel-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .fpanel-head h2 { margin: 0; font-family: var(--font); font-size: 1.05rem; font-weight: 800; letter-spacing: 0; flex: 1; }
+  .fpanel-head .linkbtn { font-size: 0.86rem; font-weight: 600; }
+  .close { display: none; }
+  .search { display: flex; align-items: center; gap: 8px; border: 1.5px solid var(--line-strong); border-radius: 12px; padding: 0 12px; background: var(--bg); color: var(--ink-faint); }
+  .search:focus-within { border-color: var(--brand); box-shadow: 0 0 0 4px var(--brand-soft); }
+  .search input { flex: 1; border: 0; background: transparent; font: inherit; font-size: 0.95rem; padding: 11px 0; color: var(--ink); outline: none; min-width: 0; }
+  .group { border: 0; border-top: 1px solid var(--line); margin: 16px 0 0; padding: 16px 0 0; min-width: 0; }
+  .group legend { float: left; width: 100%; font-size: 0.76rem; font-weight: 800; letter-spacing: 0.07em; text-transform: uppercase; color: var(--ink-soft); margin-bottom: 10px; padding: 0; }
+  .group legend + * { clear: both; }
+  .n { margin-left: auto; font-size: 0.78rem; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+  .zero { opacity: 0.45; }
+
+  /* problem options */
+  .opt { display: block; cursor: pointer; }
+  .opt.extra { display: none; }
+  .all-problems .opt.extra { display: block; }
+  .opt input { position: absolute; opacity: 0; pointer-events: none; }
+  .opt-body { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 10px; font-size: 0.92rem; line-height: 1.3; transition: background 0.15s; }
+  .opt:hover .opt-body { background: var(--bg); }
+  .opt input:checked + .opt-body { background: var(--brand-tint); color: var(--brand); font-weight: 700; box-shadow: inset 0 0 0 1.5px var(--brand); }
+  .opt input:focus-visible + .opt-body { outline: 3px solid var(--sun); outline-offset: 1px; }
+  .opt-icon { flex: none; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand); }
+  .opt-icon.behaviour { background: var(--accent-soft); color: var(--accent); }
+  .opt-icon.all { font-size: 0.64rem; font-weight: 800; background: var(--bg-deep); color: var(--ink-soft); }
+  .more { background: none; border: 0; padding: 8px; font: inherit; font-size: 0.86rem; font-weight: 700; color: var(--brand); cursor: pointer; }
+  .more:hover { text-decoration: underline; }
+
+  /* checkboxes */
+  .check { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 10px; cursor: pointer; font-size: 0.92rem; }
+  .check:hover { background: var(--bg); }
+  .check input { width: 18px; height: 18px; accent-color: var(--brand); margin: 0; }
+
+  /* price */
+  .range-row { display: flex; justify-content: space-between; font-size: 0.9rem; color: var(--ink-soft); }
+  .range-row output { font-weight: 800; color: var(--ink); }
+  input[type="range"] { width: 100%; accent-color: var(--brand); margin: 10px 0 2px; }
+  .range-ends { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--ink-faint); }
+
+  /* segmented credential control */
+  .seg { display: grid; grid-template-columns: auto 1fr 1fr; background: var(--bg-deep); border-radius: 12px; padding: 4px; gap: 2px; }
+  .seg label { cursor: pointer; }
+  .seg input { position: absolute; opacity: 0; pointer-events: none; }
+  .seg span { display: grid; place-items: center; height: 100%; text-align: center; padding: 8px 10px; border-radius: 9px; font-size: 0.82rem; font-weight: 600; color: var(--ink-soft); line-height: 1.2; }
+  .seg input:checked + span { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-sm); }
+  .seg input:focus-visible + span { outline: 3px solid var(--sun); }
+  .hint { font-size: 0.78rem; color: var(--ink-faint); margin: 8px 0 0; line-height: 1.45; }
+
+  /* switch */
+  .switch { display: flex; align-items: center; gap: 12px; cursor: pointer; font-size: 0.92rem; font-weight: 600; }
+  .switch > span:last-child { display: flex; flex: 1; gap: 8px; }
+  .switch input { position: absolute; opacity: 0; }
+  .track { flex: none; width: 42px; height: 24px; border-radius: 999px; background: var(--line-strong); position: relative; transition: background 0.2s; }
+  .track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: var(--shadow-sm); transition: transform 0.2s var(--ease); }
+  .switch input:checked + .track { background: var(--brand); }
+  .switch input:checked + .track::after { transform: translateX(18px); }
+  .switch input:focus-visible + .track { outline: 3px solid var(--sun); outline-offset: 2px; }
+
+  .fpanel-foot { display: none; }
+  .match-cta { margin-top: 20px; background: var(--accent-soft); border-radius: var(--radius); padding: 16px; }
+  .match-cta p { font-size: 0.86rem; color: #6b4a33; margin: 4px 0 12px; }
+  .match-cta .btn { width: 100%; padding: 11px 16px; }
+
+  /* ---------- Results ---------- */
+  .toolbar { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+  .toolbar p { margin: 0; flex: 1; color: var(--ink-soft); }
+  .toolbar p :global(b) { color: var(--ink); font-size: 1.1rem; }
+  .filters-btn { display: none; padding: 9px 14px; font-size: 0.9rem; }
+  .filters-btn .badge { background: var(--brand); color: #fff; border-radius: 999px; font-size: 0.72rem; padding: 1px 7px; }
+  .sort { display: flex; align-items: center; gap: 8px; font-size: 0.86rem; color: var(--ink-soft); }
+  .sort select { font: inherit; font-size: 0.9rem; font-weight: 600; color: var(--ink); padding: 9px 12px; border: 1.5px solid var(--line-strong); border-radius: 999px; background: var(--surface); cursor: pointer; }
+  .active { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 14px; }
+  .active :global(.achip) { display: inline-flex; align-items: center; gap: 6px; border: 0; background: var(--ink); color: #fff; font: inherit; font-size: 0.82rem; font-weight: 600; padding: 6px 10px 6px 12px; border-radius: 999px; cursor: pointer; }
+  .active :global(.achip:hover) { background: var(--brand); }
+  .active :global(.linkbtn) { font-size: 0.84rem; margin-left: 6px; }
+  .cards { gap: 12px; }
+
+  .empty { text-align: center; background: var(--surface); border: 1.5px dashed var(--line-strong); border-radius: var(--radius-lg); padding: 40px 24px; color: var(--ink-faint); }
+  .empty h3 { color: var(--ink); margin-top: 12px; font-size: 1.2rem; }
+  .empty p { color: var(--ink-soft); max-width: 420px; margin: 0 auto 18px; }
+  .empty-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+
+  .ask-wrap { margin-top: 40px; }
+  .ask-wrap h2, .popular h2 { font-size: 1.4rem; }
+  .popular { margin-top: 40px; }
+  .popular div { display: flex; flex-wrap: wrap; gap: 8px; }
+  .popular a { padding: 8px 14px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); color: var(--ink); text-decoration: none; font-size: 0.9rem; font-weight: 600; }
+  .popular a:hover { border-color: var(--brand); color: var(--brand); }
+
+  .scrim { position: fixed; inset: 0; background: rgba(23, 38, 43, 0.45); z-index: 40; }
+  :global(body.locked) { overflow: hidden; }
+
+  /* ---------- Phones and small tablets ---------- */
+  @media (max-width: 900px) {
+    .hub-head { grid-template-columns: 1fr; gap: 20px; padding-bottom: 20px; }
+    .head-stats { grid-template-columns: repeat(4, 1fr); }
+    .hub { grid-template-columns: 1fr; }
+    .filters-btn { display: inline-flex; }
+    .fpanel { position: fixed; z-index: 50; top: auto; left: 0; right: 0; bottom: 0; max-height: 88vh; border-radius: 24px 24px 0 0; padding: 20px 20px 0; transform: translateY(105%); transition: transform 0.3s var(--ease), visibility 0.3s; box-shadow: var(--shadow-lg); visibility: hidden; }
+    .fpanel.open { transform: none; visibility: visible; }
+    .close { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--bg-deep); cursor: pointer; color: var(--ink); }
+    .fpanel-foot { display: block; position: sticky; bottom: 0; background: var(--surface); padding: 14px 0 18px; margin-top: 16px; border-top: 1px solid var(--line); }
+    .fpanel-foot .btn { width: 100%; }
+    .match-cta { display: none; }
+  }
+  @media (max-width: 560px) {
+    .head-stats { grid-template-columns: 1fr 1fr; }
+    .head-stats dd { font-size: 1.25rem; }
+    .sort span { display: none; }
+    .toolbar { flex-wrap: wrap; }
+    .toolbar p { flex-basis: 100%; }
+  }
+</style>

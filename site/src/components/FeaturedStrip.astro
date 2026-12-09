@@ -13,7 +13,7 @@ const { trainers, problem } = Astro.props;
 const featured = !FEATURES.PRO_PLAN ? [] : trainers.filter((t) => t.is_featured).slice(0, 3);
 ---
 {featured.length > 0 && (
-  <section aria-label="Featured trainers" style="margin-bottom:24px">
+  <section class="featured-strip" aria-label="Featured trainers" style="margin-bottom:24px">
     <div class="cards">
       {featured.map((t) => (
         <div>
