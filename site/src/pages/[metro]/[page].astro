@@ -5,6 +5,7 @@ import Base from "../../layouts/Base.astro";
 import TrainerCard from "../../components/TrainerCard.astro";
 import AskBox from "../../components/AskBox.astro";
 import FeaturedStrip from "../../components/FeaturedStrip.astro";
+import { FEATURES } from "../../lib/features.ts";
 import { FORMAT_PAGES, PROBLEM_PAGES, SCORECARD_ITEMS, THRESHOLDS, problemLabel, type FormatPage, type Metro, type ProblemPage } from "../../lib/config.ts";
 import { getMetroTrainers, getMetros } from "../../lib/data.ts";
 import { bestTier, browseOrder, hasFormat, hasSpecialty, outcomesByProblem, pageStats, type Trainer } from "../../lib/trainers.ts";
@@ -16,7 +17,7 @@ export async function getStaticPaths() {
   const metros = await getMetros();
   return metros.flatMap((metro) => [
     ...PROBLEM_PAGES.map((page) => ({ params: { metro: metro.slug, page: page.slug }, props: { metro, p: { kind: "problem", page } as Page } })),
-    ...FORMAT_PAGES.map((page) => ({ params: { metro: metro.slug, page: page.slug }, props: { metro, p: { kind: "format", page } as Page } })),
+    ...(FEATURES.GROWTH_PAGES ? FORMAT_PAGES : []).map((page) => ({ params: { metro: metro.slug, page: page.slug }, props: { metro, p: { kind: "format", page } as Page } })),
   ]);
 }
 
@@ -54,7 +55,7 @@ const title = isProblem
 const description = isBT && btLengths.length
   ? `${stats.trainerCount} board-and-train programs in ${place}. ${btLengths.map((w) => { const r = btRange(w)!; return `${w} weeks: ${money(r.min)}–${money(r.max)}`; }).join("; ")}. Compare safety scorecards.`
   : `${stats.trainerCount} trainers in ${place}${isProblem ? ` who work with ${(p.page as ProblemPage).short}` : ""}${stats.sessionMin !== null ? `. Private sessions ${money(stats.sessionMin)}–${money(stats.sessionMax!)} all-in, verified by our team` : ""}.`;
-const siblings = [...PROBLEM_PAGES, ...FORMAT_PAGES].filter((x) => x.slug !== p.page.slug);
+const siblings = [...PROBLEM_PAGES, ...(FEATURES.GROWTH_PAGES ? FORMAT_PAGES : [])].filter((x) => x.slug !== p.page.slug);
 ---
 <Base
   title={title}
@@ -125,13 +126,13 @@ const siblings = [...PROBLEM_PAGES, ...FORMAT_PAGES].filter((x) => x.slug !== p.
     <p>We haven't verified any trainers for this yet. <a href="/match">Tell us about your dog</a> and we'll search by hand.</p>
   )}
 
-  {isProblem && problem === "leash_reactivity" && <p style="margin-top:20px">New to reactivity? Read <a href="/guides/leash-reactivity">how to help a leash-reactive dog</a>.</p>}
-  {isProblem && problem === "puppy_basics" && <p style="margin-top:20px">Read <a href="/guides/puppy-foundations">puppy training foundations</a> first.</p>}
+  {FEATURES.GROWTH_PAGES && isProblem && problem === "leash_reactivity" && <p style="margin-top:20px">New to reactivity? Read <a href="/guides/leash-reactivity">how to help a leash-reactive dog</a>.</p>}
+  {FEATURES.GROWTH_PAGES && isProblem && problem === "puppy_basics" && <p style="margin-top:20px">Read <a href="/guides/puppy-foundations">puppy training foundations</a> first.</p>}
 
   <h2>More {metro.name} trainers</h2>
   <p>
     {siblings.map((x, i) => <>{i > 0 && " · "}<a href={`/${metro.slug}/${x.slug}`}>{x.noun}</a></>)}
-    · <a href={`/${metro.slug}/dog-training-cost`}>What dog training costs in {metro.name}</a>
+    {FEATURES.GROWTH_PAGES && <>· <a href={`/${metro.slug}/dog-training-cost`}>What dog training costs in {metro.name}</a>{" "}</>}
     · <a href={`/${metro.slug}/dog-trainers`}>All {metro.name} trainers</a>
   </p>
 </Base>

@@ -1,4 +1,5 @@
 ---
+import { FEATURES } from "../lib/features.ts";
 import "../styles/global.css";
 import { SITE_NAME, TEST_METRO } from "../lib/config.ts";
 import { usingSampleData } from "../lib/data.ts";
@@ -13,9 +14,11 @@ interface Props {
   canonicalPath?: string;
   crumbs?: Crumb[];
   jsonLd?: object[];
+  /** The page's feature switch is off: the build deletes the page (see astro.config.mjs). */
+  featureOff?: boolean;
 }
 
-const { title, description, noindex = false, canonicalPath, crumbs = [], jsonLd = [] } = Astro.props;
+const { title, description, noindex = false, canonicalPath, crumbs = [], jsonLd = [], featureOff = false } = Astro.props;
 const site = Astro.site ?? new URL("https://example.com");
 const canonical = new URL(canonicalPath ?? Astro.url.pathname, site).href;
 const metroHub = `/${TEST_METRO.slug}/dog-trainers`;
@@ -36,6 +39,7 @@ const ld = [...breadcrumbLd, ...jsonLd];
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <meta name="description" content={description} />
+    {featureOff && <meta name="feature-off" content="1" />}
     <link rel="canonical" href={canonical} />
     {(noindex || usingSampleData) && <meta name="robots" content="noindex, nofollow" />}
     <meta property="og:title" content={title} />
@@ -78,8 +82,10 @@ const ld = [...breadcrumbLd, ...jsonLd];
           Dog trainers matched to your dog's problem. No commission, ever.
         </div>
         <div>
-          <a href="/about">About us</a> · <a href="/for-trainers">For trainers</a> · <a href="/portal">Trainer sign-in</a> ·
-          <a href="/guides">Guides</a> · <a href="/dog-training-cost">Training costs</a> · <a href="/trainer-request">Correct a listing</a> ·
+          <a href="/about">About us</a> · <a href="/for-trainers">For trainers</a> ·
+          {FEATURES.TRAINER_TOOLS && <><a href="/portal">Trainer sign-in</a> ·{" "}</>}
+          {FEATURES.GROWTH_PAGES && <><a href="/guides">Guides</a> · <a href="/dog-training-cost">Training costs</a> ·{" "}</>}
+          <a href="/trainer-request">Correct a listing</a> ·
           <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a>
         </div>
         <div class="small">

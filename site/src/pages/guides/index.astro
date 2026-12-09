@@ -1,4 +1,5 @@
 ---
+import { FEATURES } from "../../lib/features.ts";
 import { getCollection } from "astro:content";
 import Base from "../../layouts/Base.astro";
 
@@ -7,6 +8,7 @@ const credentials = (await getCollection("credentials")).sort((a, b) => a.data.t
 const anyReviewed = guides.some((g) => g.data.reviewed) || credentials.some((c) => c.data.reviewed);
 ---
 <Base
+  featureOff={!FEATURES.GROWTH_PAGES}
   title="Dog Training Guides and Credential Explainers"
   description="Plain-English guides to common dog behaviour problems, and what each dog trainer certification actually means."
   noindex={!anyReviewed}

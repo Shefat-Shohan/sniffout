@@ -1,5 +1,6 @@
 ---
 import Base from "../../layouts/Base.astro";
+import { FEATURES } from "../../lib/features.ts";
 import { CREDENTIAL_TIERS, METROS, SCORECARD_ITEMS, formatLabel, problemLabel } from "../../lib/config.ts";
 import { getTrainers } from "../../lib/data.ts";
 import { freshAvailability, isPriceStale, outcomesByProblem, sessionPrice, type Trainer } from "../../lib/trainers.ts";
@@ -169,9 +170,11 @@ const ld = {
         </p>
       </div>
       <p class="small muted" style="margin-top:14px">
-        {t.claim_status !== "claimed" && <>Is this your business? <a href={`/claim?trainer=${t.slug}`}>Claim this profile</a> (free).<br /></>}
+        {t.claim_status !== "claimed" && (FEATURES.TRAINER_TOOLS
+          ? <>Is this your business? <a href={`/claim?trainer=${t.slug}`}>Claim this profile</a> (free).<br /></>
+          : <>Is this your business? <a href="/for-trainers">Join as a trainer</a>.<br /></>)}
         <a href={`/trainer-request?trainer=${t.slug}`}>Report a mistake or ask for removal</a>
-        <br /><a href={`/review?trainer=${t.slug}`}>Trained with {t.business_name}? Review them</a>
+        {FEATURES.REVIEWS && <><br /><a href={`/review?trainer=${t.slug}`}>Trained with {t.business_name}? Review them</a></>}
       </p>
     </aside>
   </div>

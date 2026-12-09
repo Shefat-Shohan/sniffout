@@ -1,7 +1,8 @@
 ---
+import { FEATURES } from "../lib/features.ts";
 import Base from "../layouts/Base.astro";
 ---
-<Base title="Claim your profile" description="Claim your trainer profile to manage it." noindex canonicalPath="/claim">
+<Base featureOff={!FEATURES.TRAINER_TOOLS} title="Claim your profile" description="Claim your trainer profile to manage it." noindex canonicalPath="/claim">
   <h1 style="margin-top:24px">Claim your profile</h1>
   <p class="muted">Claiming is free. You keep every client and the full fee; we never take a commission.</p>
   <div id="claim">Loading…</div>

@@ -1,4 +1,5 @@
 ---
+import { FEATURES } from "../lib/features.ts";
 // National cost report: "What dog training costs in America", built from verified prices.
 // Indexed once at least 3 metros clear the cost-page threshold.
 import Base from "../layouts/Base.astro";
@@ -16,6 +17,7 @@ const national = costTable(await getTrainers());
 const session = national.rows.find((r) => r.key === "session");
 ---
 <Base
+  featureOff={!FEATURES.GROWTH_PAGES}
   title={`What Dog Training Costs in America, ${y}`}
   description={session ? `Private dog training sessions cost a median ${money(session.median)} across ${national.pricedTrainers} trainers in ${metros.length} US metros. Verified all-in prices, by city and type.` : "What dog training costs in the US, from verified prices."}
   noindex={ready.length < MIN_METROS}

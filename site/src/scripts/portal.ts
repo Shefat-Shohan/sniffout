@@ -1,6 +1,7 @@
 // Trainer portal (/portal): edit profile, prices, openings, credentials; leads; reviews; Pro plan.
 // Reads and writes go straight to Supabase under row-level security; triggers stamp edits as trainer-sourced.
 import { CREDENTIAL_TIERS, FORMATS, PROBLEMS, SCORECARD_ITEMS, PILOTS } from "../lib/config.ts";
+import { FEATURES } from "../lib/features.ts";
 import { $, $$, api, busy, date, esc, money, requireSession, signOut, supabase, toast } from "./client.ts";
 
 const root = $("#portal");
@@ -69,8 +70,8 @@ function render() {
       <h1 style="margin:0">${esc(t.business_name)}</h1>
       <div><a href="/trainers/${esc(t.slug)}" target="_blank">View public profile</a> · <button class="linkbtn" id="signout">Sign out</button></div>
     </div>
-    <p class="muted small">Plan: <b>${isPro() ? "Pro" : "Free"}</b> · Status: ${esc(t.publish_status)} · Changes you make are shown as "trainer-reported" with today's date until our team re-checks them.</p>
-    <nav class="tabs">${["Openings", "Leads", "Profile", "Prices", "Credentials", "Reviews", "Plan"].map((x) => `<a href="#${x.toLowerCase()}">${x}</a>`).join("")}</nav>
+    <p class="muted small">${FEATURES.PRO_PLAN ? `Plan: <b>${isPro() ? "Pro" : "Free"}</b> · ` : ""}Status: ${esc(t.publish_status)} · Changes you make are shown as "trainer-reported" with today's date until our team re-checks them.</p>
+    <nav class="tabs">${["Openings", "Leads", "Profile", "Prices", "Credentials", ...(FEATURES.REVIEWS ? ["Reviews"] : []), ...(FEATURES.PRO_PLAN ? ["Plan"] : [])].map((x) => `<a href="#${x.toLowerCase()}">${x}</a>`).join("")}</nav>
 
     <section id="openings" class="card"><h2>Openings</h2>
       <p>Current: <b>${avail ? esc(avail.status) : "not set"}</b>${avail ? ` <span class="muted small">(checked ${date(avail.checked_in_at)})</span>` : ""}. Openings older than 45 days are hidden from owners.</p>
@@ -103,9 +104,9 @@ function render() {
         <button class="btn" style="margin-top:10px">Save methods</button>
       </form>
       ${isBT ? scorecardForm(one(t.bt_scorecards)?.items ?? {}) : ""}
-      <h3>Photos ${isPro() ? "" : '<span class="chip warn">Pro</span>'}</h3>
+      ${FEATURES.PRO_PLAN ? `<h3>Photos ${isPro() ? "" : '<span class="chip warn">Pro</span>'}</h3>
       ${isPro() ? `<div id="photos">${(t.photos ?? []).map((u: string) => `<figure style="display:inline-block;margin:4px"><img src="${esc(u)}" width="120" height="90" style="object-fit:cover;border-radius:8px" alt=""/><br><button class="linkbtn" data-rmphoto="${esc(u)}">Remove</button></figure>`).join("")}</div>
-        <input type="file" id="photo-file" accept="image/jpeg,image/png,image/webp" /> <span class="small muted">Up to 6 photos, 2 MB each.</span>` : `<p class="small muted">Pro profiles can show up to 6 photos.</p>`}
+        <input type="file" id="photo-file" accept="image/jpeg,image/png,image/webp" /> <span class="small muted">Up to 6 photos, 2 MB each.</span>` : `<p class="small muted">Pro profiles can show up to 6 photos.</p>`}` : ""}
     </section>
 
     <section id="prices" class="card"><h2>Prices</h2>
@@ -133,13 +134,13 @@ function render() {
       <p class="small muted">We check certifications against the issuer's public registry before marking them verified.</p>
     </section>
 
-    <section id="reviews" class="card"><h2>Reviews</h2><div id="reviews-list">Loading…</div></section>
+    ${FEATURES.REVIEWS ? `<section id="reviews" class="card"><h2>Reviews</h2><div id="reviews-list">Loading…</div></section>` : ""}
 
-    <section id="plan" class="card"><h2>Plan</h2>${planHtml()}</section>
+    ${FEATURES.PRO_PLAN ? `<section id="plan" class="card"><h2>Plan</h2>${planHtml()}</section>` : ""}
   `;
   wire();
   loadLeads();
-  loadReviews();
+  if (FEATURES.REVIEWS) loadReviews();
   if (location.hash) document.querySelector(location.hash)?.scrollIntoView();
   const billing = new URLSearchParams(location.search).get("billing");
   if (billing === "success") toast("Thanks! Your Pro plan is active once Stripe confirms the payment.");

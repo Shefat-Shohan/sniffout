@@ -2,12 +2,14 @@
 // Metro cost page: what training costs, from verified prices only. Publishes at 10+ trainers with verified prices.
 import Base from "../../layouts/Base.astro";
 import AskBox from "../../components/AskBox.astro";
+import { FEATURES } from "../../lib/features.ts";
 import { THRESHOLDS, type Metro } from "../../lib/config.ts";
 import { getMetroTrainers, getMetros } from "../../lib/data.ts";
 import { costTable } from "../../lib/trainers.ts";
 import { dateLabel, money, pageYear } from "../../lib/format.ts";
 
 export async function getStaticPaths() {
+  if (!FEATURES.GROWTH_PAGES) return [];
   return (await getMetros()).map((metro) => ({ params: { metro: metro.slug }, props: { metro } }));
 }
 

@@ -1,7 +1,8 @@
 ---
+import { FEATURES } from "../lib/features.ts";
 import Base from "../layouts/Base.astro";
 ---
-<Base title="Trainer portal" description="Manage your profile, openings and leads." noindex canonicalPath="/portal">
+<Base featureOff={!FEATURES.TRAINER_TOOLS} title="Trainer portal" description="Manage your profile, openings and leads." noindex canonicalPath="/portal">
   <div id="portal" style="margin-top:24px">Loading…</div>
 </Base>
 <script>

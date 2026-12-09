@@ -6,6 +6,7 @@ import { formEncode, subscriptionState, verifyStripeSignature } from "./stripe.t
 import { hmacHex } from "./tokens.ts";
 import { sanitise, scrubPII } from "./parse.ts";
 import { answerSummary } from "./summary.ts";
+import { featureOn, requireFeature } from "./features.ts";
 
 const now = new Date("2027-01-20T12:00:00Z");
 const recent = "2027-01-15T12:00:00Z";
@@ -137,4 +138,13 @@ test("answer summary for trainer emails", () => {
   assert.equal(s["Wants help with"], "Reacting to dogs or people on leash");
   assert.equal(s.Format, "No preference");
   assert.equal(s.Location, "ZIP 78704, up to 20 miles");
+});
+
+test("feature switches: off unless set to \"true\"; ALL turns everything on", () => {
+  assert.equal(featureOn({}, "TRAINER_TOOLS"), false);
+  assert.equal(featureOn({ PUBLIC_FEATURE_TRAINER_TOOLS: "1" }, "TRAINER_TOOLS"), false);
+  assert.equal(featureOn({ PUBLIC_FEATURE_TRAINER_TOOLS: "true" }, "TRAINER_TOOLS"), true);
+  assert.equal(featureOn({ PUBLIC_FEATURE_TRAINER_TOOLS: "true" }, "PRO_PLAN"), false);
+  assert.equal(featureOn({ PUBLIC_FEATURE_ALL: "true" }, "PRO_PLAN"), true);
+  assert.throws(() => requireFeature({}, "REVIEWS"), (e: any) => e.status === 404);
 });

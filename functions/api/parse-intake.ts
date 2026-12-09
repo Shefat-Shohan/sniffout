@@ -1,6 +1,7 @@
 // POST /api/parse-intake { text } -> { answers, answer_line, clarify } or { fallback: true }
 // Calls OpenAI on our key with Structured Outputs. Falls back to the plain intake on any error
 // or after about 4 seconds. Repeat queries are cached; add a per-visitor rate limit on /api/* in Cloudflare.
+import { featureOn } from "../_lib/features.ts";
 import type { Env } from "../_lib/env.ts";
 import { json, readJson } from "../_lib/http.ts";
 import { PARSE_SCHEMA, SYSTEM_PROMPT, sanitise, scrubPII } from "../_lib/parse.ts";
@@ -20,7 +21,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env, waitUnti
   } catch {
     return json({ fallback: true });
   }
-  if (text.length < 8 || !env.OPENAI_API_KEY) return json({ fallback: true });
+  if (text.length < 8 || !env.OPENAI_API_KEY || !featureOn(env, "AI_SEARCH")) return json({ fallback: true });
 
   const cache = (globalThis as any).caches?.default as Cache | undefined;
   const cacheKey = new Request(`https://cache.internal/parse/${await sha256(text.toLowerCase())}`);

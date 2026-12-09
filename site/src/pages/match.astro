@@ -5,6 +5,7 @@ import Base from "../layouts/Base.astro";
 import { FORMATS, PROBLEMS, SITE_NAME, TEST_METRO } from "../lib/config.ts";
 import { getMetroTrainers } from "../lib/data.ts";
 import { hasSpecialty } from "../lib/trainers.ts";
+import { FEATURES } from "../lib/features.ts";
 
 const trainers = await getMetroTrainers(TEST_METRO.slug);
 // Embedded so the last step can say "N trainers near you work on this" before asking for contact details.
@@ -188,7 +189,7 @@ const place = `${TEST_METRO.name}, ${TEST_METRO.state}`;
   </div>
 </Base>
 
-<script define:vars={{ counts, metroName: TEST_METRO.name }}>
+<script define:vars={{ counts, metroName: TEST_METRO.name, aiSearch: FEATURES.AI_SEARCH }}>
   const form = document.getElementById("intake");
   const steps = [...form.querySelectorAll("fieldset[data-step]")];
   const bar = document.getElementById("bar");
@@ -204,6 +205,7 @@ const place = `${TEST_METRO.name}, ${TEST_METRO.state}`;
   let variant = sessionStorage.getItem("intake_variant");
   if (asked) variant = "ai";
   if (variant !== "ai" && variant !== "plain") variant = Math.random() < 0.5 ? "ai" : "plain";
+  if (!aiSearch) variant = "plain";
   sessionStorage.setItem("intake_variant", variant);
   let started = false;
   const markStarted = () => {

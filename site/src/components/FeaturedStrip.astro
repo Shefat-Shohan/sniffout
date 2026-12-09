@@ -3,13 +3,14 @@
 // It never affects matching or the order of the main list below.
 import TrainerCard from "./TrainerCard.astro";
 import type { Trainer } from "../lib/trainers.ts";
+import { FEATURES } from "../lib/features.ts";
 
 interface Props {
   trainers: Trainer[];
   problem?: string;
 }
 const { trainers, problem } = Astro.props;
-const featured = trainers.filter((t) => t.is_featured).slice(0, 3);
+const featured = !FEATURES.PRO_PLAN ? [] : trainers.filter((t) => t.is_featured).slice(0, 3);
 ---
 {featured.length > 0 && (
   <section aria-label="Featured trainers" style="margin-bottom:24px">

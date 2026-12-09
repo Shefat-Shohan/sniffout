@@ -1,5 +1,6 @@
 // POST /api/claim  { slug, method: "email" | "website_code" | "phone", verify?: true, contact? }
 // Claim a profile by the email on file, a code placed on the trainer's website, or a phone call from ops.
+import { requireFeature } from "../_lib/features.ts";
 import type { Env } from "../_lib/env.ts";
 import { getUser } from "../_lib/auth.ts";
 import { db, eq, insert } from "../_lib/db.ts";
@@ -9,6 +10,7 @@ import { sendEmail, simpleEmail } from "../_lib/email.ts";
 
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   try {
+    requireFeature(env, "TRAINER_TOOLS");
     const user = await getUser(request, env);
     const b = await readJson(request);
     const slug = typeof b.slug === "string" ? b.slug : "";

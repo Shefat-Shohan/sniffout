@@ -3,6 +3,7 @@ import Base from "../../layouts/Base.astro";
 import TrainerCard from "../../components/TrainerCard.astro";
 import AskBox from "../../components/AskBox.astro";
 import FeaturedStrip from "../../components/FeaturedStrip.astro";
+import { FEATURES } from "../../lib/features.ts";
 import { CREDENTIAL_TIERS, FORMATS, FORMAT_PAGES, PROBLEMS, PROBLEM_PAGES, THRESHOLDS, type Metro } from "../../lib/config.ts";
 import { getMetroTrainers, getMetros } from "../../lib/data.ts";
 import { browseOrder, pageStats } from "../../lib/trainers.ts";
@@ -44,10 +45,14 @@ const path = `/${metro.slug}/dog-trainers`;
   <p>
     By problem:
     {PROBLEM_PAGES.map((p, i) => <>{i > 0 && " · "}<a href={`/${metro.slug}/${p.slug}`}>{p.noun}</a></>)}
-    <br />
-    By format:
-    {FORMAT_PAGES.map((p, i) => <>{i > 0 && " · "}<a href={`/${metro.slug}/${p.slug}`}>{p.noun}</a></>)}
-    · <a href={`/${metro.slug}/dog-training-cost`}>What training costs in {metro.name}</a>
+    {FEATURES.GROWTH_PAGES && (
+      <>
+        <br />
+        By format:
+        {FORMAT_PAGES.map((p, i) => <>{i > 0 && " · "}<a href={`/${metro.slug}/${p.slug}`}>{p.noun}</a></>)}
+        · <a href={`/${metro.slug}/dog-training-cost`}>What training costs in {metro.name}</a>
+      </>
+    )}
   </p>
 
   <FeaturedStrip trainers={trainers} />

@@ -14,11 +14,27 @@ This repository holds the whole directory: metro, problem, format and cost pages
 | `supabase/` | `migrations/0001_init.sql`, `0002_portal_ops_billing_pipeline.sql`; `seed.sql` (FAKE staging data) | Supabase |
 | `scripts/` | `make-sample.mjs` (sample data: Austin and Denver), `mock-supabase.mjs` (local test server) | Node |
 
+## Feature switches
+
+The plan ships in stages, so each later feature has an on/off switch (`site/src/lib/features.ts`). **All are off by default**, so a production build is the lean test metro. Turn a stage on by setting its variable to `true` in Cloudflare Pages (it applies to the build and the Functions), then rebuild. Set the same name as a GitHub repository variable to start that stage's scheduled emails.
+
+| Variable | Turn on | What it adds |
+| --- | --- | --- |
+| `PUBLIC_FEATURE_TRAINER_TOOLS` | After the early read (29 Jan) | `/portal`, `/claim`, claim links on profiles, monthly check-in emails |
+| `PUBLIC_FEATURE_AI_SEARCH` | From 1 Feb | "Ask about your dog" box and the 50/50 AI intake test |
+| `PUBLIC_FEATURE_GROWTH_PAGES` | 5 metros (12 Mar) | Metro × format pages, cost pages, the national cost report, guides and credential explainers |
+| `PUBLIC_FEATURE_REVIEWS` | Pro plan (26 Mar) | `/review`, review links on profiles and in the portal, outcome-review emails |
+| `PUBLIC_FEATURE_PRO_PLAN` | Pro plan (26 Mar) | Featured strip, the portal's Plan section, Stripe checkout |
+| `PUBLIC_FEATURE_ALL` | Local and staging only | Everything above |
+
+A page whose feature is off isn't built (it returns 404), links to it are hidden, and its API endpoints answer 404. The ops panel (`/ops`) and the Stripe webhook are always on.
+
 ## Run it locally
 
 ```powershell
 npm install
 npm run dev            # http://localhost:4321, built from fake sample data
+                       # add PUBLIC_FEATURE_ALL=true to .env in site/ to see every stage
 npm test               # severity routing, intake validation, freshness and price rules
 npm run test:pipeline  # Outscraper import and dedupe
 npm run typecheck

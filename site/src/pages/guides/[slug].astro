@@ -1,11 +1,13 @@
 ---
 import { getCollection, render } from "astro:content";
 import Base from "../../layouts/Base.astro";
+import { FEATURES } from "../../lib/features.ts";
 import AskBox from "../../components/AskBox.astro";
 import { PROBLEM_PAGES, FORMAT_PAGES, TEST_METRO, problemLabel } from "../../lib/config.ts";
 import { dateLabel } from "../../lib/format.ts";
 
 export async function getStaticPaths() {
+  if (!FEATURES.GROWTH_PAGES) return [];
   return (await getCollection("guides")).map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
 }
 

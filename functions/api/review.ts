@@ -2,6 +2,7 @@
 // POST /api/review  { t | trainer, problem_code, format, sessions, outcome, would_rehire, value_rating, text }
 // Reviews from our matches are "verified", from a trainer's invite link "invited", otherwise "unverified".
 // Every review waits for ops moderation.
+import { requireFeature } from "../_lib/features.ts";
 import type { Env } from "../_lib/env.ts";
 import { db, eq, insert, update } from "../_lib/db.ts";
 import { HttpError, handleError, json, readJson } from "../_lib/http.ts";
@@ -26,6 +27,7 @@ const int = (v: unknown, lo: number, hi: number) => (Number.isInteger(v) && (v a
 
 export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   try {
+    requireFeature(env, "REVIEWS");
     const u = new URL(request.url).searchParams;
     const r = await resolve(env, u.get("t"), u.get("trainer"));
     return json({ business_name: r.trainer.business_name, slug: r.trainer.slug, verification: r.verification });
@@ -36,6 +38,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
 
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   try {
+    requireFeature(env, "REVIEWS");
     const b = await readJson(request);
     if (typeof b.website === "string" && b.website) return json({ ok: true }); // honeypot
     const r = await resolve(env, typeof b.t === "string" ? b.t : null, typeof b.trainer === "string" ? b.trainer : null);

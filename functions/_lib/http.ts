@@ -5,8 +5,11 @@ export const json = (data: unknown, status = 200, headers: Record<string, string
   });
 
 export class HttpError extends Error {
-  constructor(public status: number, message: string) {
+  // A plain field, not a parameter property: Node's type stripping (used by the tests) can't run those.
+  status: number;
+  constructor(status: number, message: string) {
     super(message);
+    this.status = status;
   }
 }
 

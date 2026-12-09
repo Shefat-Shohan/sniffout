@@ -1,6 +1,7 @@
 ---
 import Base from "../layouts/Base.astro";
 import AskBox from "../components/AskBox.astro";
+import { FEATURES } from "../lib/features.ts";
 import { PROBLEMS, PROBLEM_PAGES, SITE_NAME, TEST_METRO } from "../lib/config.ts";
 import { getMetroTrainers, getMetros } from "../lib/data.ts";
 import { pageStats } from "../lib/trainers.ts";
@@ -61,5 +62,5 @@ const metroName = `${TEST_METRO.name}, ${TEST_METRO.state}`;
       <p>{metros.filter((m) => m.slug !== TEST_METRO.slug).map((m, i) => <>{i > 0 && " · "}<a href={`/${m.slug}/dog-trainers`}>{m.name}, {m.state}</a></>)}</p>
     </>
   )}
-  <p><a href="/dog-training-cost">What dog training costs</a> · <a href="/guides">Guides and credential explainers</a></p>
+  {FEATURES.GROWTH_PAGES && <p><a href="/dog-training-cost">What dog training costs</a> · <a href="/guides">Guides and credential explainers</a></p>}
 </Base>

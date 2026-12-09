@@ -1,8 +1,9 @@
 ---
+import { FEATURES } from "../lib/features.ts";
 import Base from "../layouts/Base.astro";
 import { FORMATS, PROBLEMS } from "../lib/config.ts";
 ---
-<Base title="Review your trainer" description="Tell other owners how training went." noindex canonicalPath="/review">
+<Base featureOff={!FEATURES.REVIEWS} title="Review your trainer" description="Tell other owners how training went." noindex canonicalPath="/review">
   <div class="intake" style="margin-top:24px">
     <h1 id="title">How did training go?</h1>
     <p class="muted" id="sub">Your review helps other owners find the right trainer. We only publish reviews about training.</p>

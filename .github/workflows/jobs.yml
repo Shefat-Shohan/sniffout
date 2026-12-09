@@ -39,12 +39,14 @@ jobs:
         with:
           python-version: "3.12"
       - name: Outcome-review requests
-        if: env.JOB == 'daily' || env.JOB == 'review_requests'
+        # Scheduled runs only once reviews are switched on (Pro plan stage).
+        if: (env.JOB == 'daily' && (vars.PUBLIC_FEATURE_REVIEWS == 'true' || vars.PUBLIC_FEATURE_ALL == 'true')) || env.JOB == 'review_requests'
         run: python jobs/review_requests.py --send
       - name: Daily ops report
         # Runs even if review requests failed, so ops hear about it.
         if: always() && (env.JOB == 'daily' || env.JOB == 'daily_report')
         run: python jobs/daily_report.py --send
       - name: Monthly availability check-ins
-        if: env.JOB == 'checkins'
+        # Scheduled runs only once trainer tools are switched on; before that, ops checks openings by hand.
+        if: env.JOB == 'checkins' && (github.event_name != 'schedule' || vars.PUBLIC_FEATURE_TRAINER_TOOLS == 'true' || vars.PUBLIC_FEATURE_ALL == 'true')
         run: python jobs/checkins.py --send

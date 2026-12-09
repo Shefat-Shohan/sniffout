@@ -81,7 +81,9 @@ async function fromSample(): Promise<Trainer[]> {
   }
   const sample = (await import("../data/sample.json")).default;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return sample.trainers.map((t: any) => normalise({ ...t, public_address: t.is_home_business ? null : t.base_area }));
+  const state = (slug: string) => sample.metros.find((m: any) => m.slug === slug)?.state ?? "";
+  // Sample businesses get a made-up street, so the address never just repeats the area.
+  return sample.trainers.map((t: any) => normalise({ ...t, public_address: t.is_home_business ? null : `100 Sample St, ${t.base_area}, ${state(t.metro_slug)}` }));
 }
 
 let cache: Promise<Trainer[]> | null = null;

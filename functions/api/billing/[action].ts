@@ -2,6 +2,7 @@
 //   POST /api/billing/checkout { interval: "month" | "year" }  -> { url } Stripe Checkout
 //   POST /api/billing/portal                                   -> { url } Stripe billing portal (cancel, card, invoices)
 //   POST /api/billing/webhook                                  Stripe events (signature checked, processed once)
+import { requireFeature } from "../../_lib/features.ts";
 import type { Env } from "../../_lib/env.ts";
 import { getUser, trainerAccount } from "../../_lib/auth.ts";
 import { db, eq, insert, update } from "../../_lib/db.ts";
@@ -13,6 +14,7 @@ const FOUNDING_LIMIT = 50; // $29 a month for the first 50 trainers per metro (s
 export const onRequestPost: PagesFunction<Env, "action"> = async ({ request, env, params }) => {
   try {
     if (params.action === "webhook") return await webhook(request, env);
+    requireFeature(env, "PRO_PLAN");
     if (!env.STRIPE_SECRET_KEY) throw new HttpError(503, "Billing isn't switched on yet. Email us to join the founding pilot.");
     const user = await getUser(request, env);
     const acct = await trainerAccount(env, user.id);
