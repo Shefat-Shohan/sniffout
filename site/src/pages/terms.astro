@@ -1,0 +1,14 @@
+---
+import Base from "../layouts/Base.astro";
+import { SITE_NAME } from "../lib/config.ts";
+---
+<Base title={`Terms of use | ${SITE_NAME}`} description={`Terms of use for ${SITE_NAME}.`} canonicalPath="/terms" noindex>
+  <h1 style="margin-top:24px">Terms of use</h1>
+  <p class="notice danger"><b>Draft.</b> Placeholder text for development. A US lawyer must review and replace this before launch.</p>
+  <ul>
+    <li>{SITE_NAME} gives matching guidance, not a diagnosis or a safety guarantee. If a person has been hurt, get medical care first.</li>
+    <li>Trainers are independent businesses. You agree terms and payment directly with them; we are not part of that agreement.</li>
+    <li>We check prices, openings and credentials and show the date of each check; they can change after that date.</li>
+    <li>Reviews must describe your own experience. We don't write, buy or filter reviews to flatter anyone.</li>
+  </ul>
+</Base>

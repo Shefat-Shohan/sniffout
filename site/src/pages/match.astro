@@ -1,0 +1,317 @@
+---
+// Problem-first intake: 10 questions, about 2 minutes (spec). In the test metro, ops chooses the
+// 3 matches by hand and emails them, so the result screen confirms the request rather than listing trainers.
+import Base from "../layouts/Base.astro";
+import { FORMATS, PROBLEMS, SITE_NAME, TEST_METRO } from "../lib/config.ts";
+import { getMetroTrainers } from "../lib/data.ts";
+import { hasSpecialty } from "../lib/trainers.ts";
+
+const trainers = await getMetroTrainers(TEST_METRO.slug);
+// Embedded so the last step can say "N trainers near you work on this" before asking for contact details.
+const counts = Object.fromEntries(PROBLEMS.map((p) => [p.code, trainers.filter((t) => hasSpecialty(t, p.code)).length]));
+const place = `${TEST_METRO.name}, ${TEST_METRO.state}`;
+---
+<Base
+  title={`Find a dog trainer for your dog's problem | ${SITE_NAME}`}
+  description={`Answer 10 questions about your dog and get 3 trainers in ${place} matched to the problem, with verified prices and openings.`}
+  canonicalPath="/match"
+>
+  <div class="intake">
+    <h1 style="margin-top:24px">Let's find the right trainer</h1>
+    <p class="muted">10 quick questions. Your contact details come last, and we share your answers only with the 3 trainers we match you with.</p>
+    <div class="progress" aria-hidden="true"><div id="bar"></div></div>
+
+    <form id="intake" novalidate>
+      <fieldset data-step="1">
+        <legend>What do you most want help with?</legend>
+        <p class="hint">Choose up to 3.</p>
+        <div class="options two">
+          {PROBLEMS.map((p) => <label class="option"><input type="checkbox" name="problems" value={p.code} />{p.label}</label>)}
+        </div>
+      </fieldset>
+
+      <fieldset data-step="2" hidden>
+        <legend>Has your dog bitten a person or another dog?</legend>
+        <p class="hint">This makes sure you're matched with someone qualified. It doesn't stop us helping.</p>
+        <div class="options">
+          <label class="option"><input type="radio" name="bite" value="no" />No</label>
+          <label class="option"><input type="radio" name="bite" value="no_break" />Yes, but the skin wasn't broken</label>
+          <label class="option"><input type="radio" name="bite" value="skin_broken" />Yes, and the skin was broken</label>
+          <label class="option"><input type="radio" name="bite" value="deep_repeated" />Yes, deep or repeated bites</label>
+          <label class="option"><input type="radio" name="bite" value="not_sure" />Not sure</label>
+        </div>
+      </fieldset>
+
+      <fieldset data-step="3" hidden>
+        <legend>Who lives with or often visits the dog?</legend>
+        <p class="hint">Choose all that apply.</p>
+        <div class="options">
+          <label class="option"><input type="checkbox" name="household" value="children" />Children</label>
+          <label class="option"><input type="checkbox" name="household" value="vulnerable_adults" />Older or vulnerable adults</label>
+          <label class="option"><input type="checkbox" name="household" value="other_dogs" />Other dogs</label>
+          <label class="option"><input type="checkbox" name="household" value="cats_other" />Cats or other pets</label>
+          <label class="option"><input type="checkbox" name="household" value="none" />None of these</label>
+        </div>
+      </fieldset>
+
+      <fieldset data-step="4" hidden>
+        <legend>When did the problem start?</legend>
+        <div class="options">
+          <label class="option"><input type="radio" name="onset" value="always" />It's always been this way</label>
+          <label class="option"><input type="radio" name="onset" value="gradual" />It built up over time</label>
+          <label class="option"><input type="radio" name="onset" value="sudden" />Suddenly, in the last few weeks</label>
+        </div>
+      </fieldset>
+
+      <fieldset data-step="5" hidden>
+        <legend>Tell us about your dog</legend>
+        <div class="field">
+          <span>Age</span>
+          <div class="options two">
+            <label class="option"><input type="radio" name="age" value="under_6m" />Under 6 months</label>
+            <label class="option"><input type="radio" name="age" value="6_12m" />6–12 months</label>
+            <label class="option"><input type="radio" name="age" value="1_3y" />1–3 years</label>
+            <label class="option"><input type="radio" name="age" value="3_8y" />3–8 years</label>
+            <label class="option"><input type="radio" name="age" value="over_8y" />Over 8 years</label>
+          </div>
+        </div>
+        <label class="field"><span>Breed (optional)</span><input type="text" name="breed" maxlength="80" autocomplete="off" /></label>
+        <div class="field">
+          <span>Weight</span>
+          <div class="options two">
+            <label class="option"><input type="radio" name="weight" value="under_25" />Under 25 lb</label>
+            <label class="option"><input type="radio" name="weight" value="25_60" />25–60 lb</label>
+            <label class="option"><input type="radio" name="weight" value="over_60" />Over 60 lb</label>
+          </div>
+        </div>
+      </fieldset>
+
+      <fieldset data-step="6" hidden>
+        <legend>How would you like training?</legend>
+        <div class="options">
+          {FORMATS.map((f) => <label class="option"><input type="radio" name="format" value={f.code} />{f.label}</label>)}
+          <label class="option"><input type="radio" name="format" value="any" />No preference</label>
+        </div>
+      </fieldset>
+
+      <fieldset data-step="7" hidden>
+        <legend>Training methods</legend>
+        <div class="options">
+          <label class="option"><input type="radio" name="method" value="reward_only" />Reward-based only</label>
+          <label class="option"><input type="radio" name="method" value="any" />Open to any method</label>
+          <label class="option"><input type="radio" name="method" value="not_sure" />Not sure</label>
+        </div>
+        <details style="margin-top:12px" id="method-explainer">
+          <summary>What's the difference?</summary>
+          <p class="small" style="margin-top:8px">
+            Reward-based trainers teach mainly with food, play and praise, and avoid tools that work through discomfort.
+            Other trainers may also use corrections or tools such as prong or e-collars. Each trainer's profile lists the
+            approach and tools they declare, so you can decide for yourself.
+          </p>
+        </details>
+      </fieldset>
+
+      <fieldset data-step="8" hidden>
+        <legend>What's your budget?</legend>
+        <div class="options" id="budget-session">
+          <label class="option"><input type="radio" name="budget" value="session_under_100" />Under $100 a session</label>
+          <label class="option"><input type="radio" name="budget" value="session_100_150" />$100–150 a session</label>
+          <label class="option"><input type="radio" name="budget" value="session_over_150" />Over $150 a session</label>
+        </div>
+        <div class="options" id="budget-bt" hidden>
+          <label class="option"><input type="radio" name="budget" value="bt_under_2000" />Under $2,000 for the program</label>
+          <label class="option"><input type="radio" name="budget" value="bt_2000_3500" />$2,000–3,500</label>
+          <label class="option"><input type="radio" name="budget" value="bt_over_3500" />Over $3,500</label>
+        </div>
+      </fieldset>
+
+      <fieldset data-step="9" hidden>
+        <legend>Where are you?</legend>
+        <label class="field"><span>ZIP code</span><input type="text" name="zip" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" autocomplete="postal-code" /></label>
+        <div class="field">
+          <span>How far will you travel, or let a trainer come?</span>
+          <div class="options two">
+            <label class="option"><input type="radio" name="travel" value="10" />10 miles</label>
+            <label class="option"><input type="radio" name="travel" value="20" />20 miles</label>
+            <label class="option"><input type="radio" name="travel" value="30" />30 miles</label>
+          </div>
+        </div>
+      </fieldset>
+
+      <fieldset data-step="10" hidden>
+        <legend>How soon do you want to start?</legend>
+        <div class="options">
+          <label class="option"><input type="radio" name="timing" value="week" />Within a week</label>
+          <label class="option"><input type="radio" name="timing" value="month" />Within a month</label>
+          <label class="option"><input type="radio" name="timing" value="flexible" />I'm flexible</label>
+        </div>
+      </fieldset>
+
+      <fieldset data-step="11" hidden>
+        <legend id="contact-title">Where should we send your matches?</legend>
+        <p class="hint" id="supply-line"></p>
+        <label class="field"><span>Your first name</span><input type="text" name="name" maxlength="80" autocomplete="given-name" /></label>
+        <label class="field"><span>Email</span><input type="email" name="email" maxlength="200" autocomplete="email" required /></label>
+        <label class="field"><span>Phone (optional)</span><input type="tel" name="phone" maxlength="30" autocomplete="tel" /></label>
+        <label class="option" style="align-items:flex-start">
+          <input type="checkbox" name="consent" style="margin-top:3px" />
+          <span>I agree that {SITE_NAME} may share my answers and contact details with up to 3 matched trainers.
+          See our <a href="/privacy" target="_blank">privacy policy</a>.</span>
+        </label>
+        <input type="text" name="website" tabindex="-1" autocomplete="off" class="visually-hidden" aria-hidden="true" />
+      </fieldset>
+
+      <p class="error" id="error" role="alert" hidden></p>
+
+      <div class="step-nav">
+        <button type="button" class="btn secondary" id="back" hidden>Back</button>
+        <span></span>
+        <button type="button" class="btn" id="next">Next</button>
+      </div>
+    </form>
+
+    <section id="done" hidden>
+      <h2>Thanks, we're on it</h2>
+      <p>Our team is choosing your 3 trainers now and will email them to you within 1 business day, with each trainer's prices, openings and why we picked them.</p>
+      <div id="notices"></div>
+      <p><a href={`/${TEST_METRO.slug}/dog-trainers`}>Browse {TEST_METRO.name} trainers while you wait</a></p>
+    </section>
+  </div>
+</Base>
+
+<script define:vars={{ counts, metroName: TEST_METRO.name }}>
+  const form = document.getElementById("intake");
+  const steps = [...form.querySelectorAll("fieldset[data-step]")];
+  const bar = document.getElementById("bar");
+  const back = document.getElementById("back");
+  const next = document.getElementById("next");
+  const error = document.getElementById("error");
+  const params = new URLSearchParams(location.search);
+  let i = 0;
+
+  // Prefill from links like /match?problem=leash_reactivity
+  const pre = params.get("problem");
+  if (pre) {
+    const box = form.querySelector(`input[name=problems][value="${CSS.escape(pre)}"]`);
+    if (box) box.checked = true;
+  }
+
+  const values = (name) => [...form.querySelectorAll(`input[name="${name}"]:checked`)].map((x) => x.value);
+  const value = (name) => form.elements[name]?.value?.trim?.() ?? "";
+
+  // Problems: at most 3. Household: "none" excludes the others.
+  form.addEventListener("change", (e) => {
+    const t = e.target;
+    if (t.name === "problems" && values("problems").length > 3) t.checked = false;
+    if (t.name === "household") {
+      if (t.value === "none" && t.checked) form.querySelectorAll("input[name=household]").forEach((x) => { if (x !== t) x.checked = false; });
+      else if (t.checked) form.querySelector("input[name=household][value=none]").checked = false;
+    }
+    if (t.name === "method" && t.value === "not_sure") document.getElementById("method-explainer").open = true;
+    error.hidden = true;
+  });
+
+  function check(step) {
+    switch (step) {
+      case 1: return values("problems").length ? "" : "Pick at least one thing you'd like help with.";
+      case 2: return value("bite") ? "" : "Please choose an answer.";
+      case 3: return values("household").length ? "" : "Choose at least one, or \"None of these\".";
+      case 4: return value("onset") ? "" : "Please choose an answer.";
+      case 5: return value("age") && value("weight") ? "" : "Please choose an age and a weight.";
+      case 6: return value("format") ? "" : "Please choose one.";
+      case 7: return value("method") ? "" : "Please choose one.";
+      case 8: return value("budget") ? "" : "Please choose a budget.";
+      case 9: return /^\d{5}$/.test(value("zip")) && value("travel") ? "" : "Enter a 5-digit ZIP code and a distance.";
+      case 10: return value("timing") ? "" : "Please choose one.";
+      case 11:
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value("email"))) return "Enter a valid email address.";
+        if (!form.elements.consent.checked) return "Please agree so we can share your answers with your matches.";
+        return "";
+    }
+    return "";
+  }
+
+  function show(n) {
+    steps.forEach((s, k) => (s.hidden = k !== n));
+    i = n;
+    back.hidden = n === 0;
+    next.textContent = n === steps.length - 1 ? "Send me my matches" : "Next";
+    bar.style.width = `${Math.round((100 * n) / (steps.length - 1))}%`;
+    if (n === 7) {
+      // Budget question follows the format answer.
+      const bt = value("format") === "board_and_train";
+      document.getElementById("budget-bt").hidden = !bt;
+      document.getElementById("budget-session").hidden = bt;
+      const current = value("budget");
+      if (current && current.startsWith("bt_") !== bt) form.querySelectorAll("input[name=budget]").forEach((x) => (x.checked = false));
+    }
+    if (n === steps.length - 1) {
+      const probs = values("problems");
+      const supply = Math.max(0, ...probs.map((p) => counts[p] ?? 0));
+      document.getElementById("supply-line").textContent = supply > 0
+        ? `Good news: ${supply} trainers we've checked in ${metroName} work on this. We'll pick the best 3 for your dog.`
+        : `We'll search by hand for the right trainer and reply within 1 business day.`;
+    }
+    steps[n].querySelector("input")?.focus({ preventScroll: true });
+    window.scrollTo({ top: 0 });
+  }
+
+  back.addEventListener("click", () => show(Math.max(0, i - 1)));
+  next.addEventListener("click", async () => {
+    const msg = check(i + 1);
+    if (msg) { error.textContent = msg; error.hidden = false; return; }
+    if (i < steps.length - 1) return show(i + 1);
+    await submit();
+  });
+
+  async function submit() {
+    next.disabled = true;
+    next.textContent = "Sending…";
+    const body = {
+      problems: values("problems"),
+      bite: value("bite"),
+      household: values("household"),
+      onset: value("onset"),
+      age: value("age"),
+      breed: value("breed"),
+      weight: value("weight"),
+      format: value("format"),
+      method: value("method"),
+      budget: value("budget"),
+      zip: value("zip"),
+      travel_miles: Number(value("travel")),
+      timing: value("timing"),
+      name: value("name"),
+      email: value("email"),
+      phone: value("phone"),
+      consent: form.elements.consent.checked,
+      website: value("website"), // honeypot
+      requested_trainer: params.get("trainer") || null,
+      utm: Object.fromEntries([...params].filter(([k]) => k.startsWith("utm_") || k === "fbclid" || k === "gclid")),
+      referrer: document.referrer || null,
+    };
+    try {
+      const res = await fetch("/api/intake", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Something went wrong.");
+      form.hidden = true;
+      document.querySelector(".progress").hidden = true;
+      const notices = document.getElementById("notices");
+      for (const n of data.notices || []) {
+        const p = document.createElement("p");
+        p.className = n.kind === "danger" ? "notice danger" : "notice";
+        p.textContent = n.text;
+        notices.appendChild(p);
+      }
+      document.getElementById("done").hidden = false;
+      window.scrollTo({ top: 0 });
+    } catch (e) {
+      error.textContent = `${e.message} Please try again, or email us if it keeps happening.`;
+      error.hidden = false;
+      next.disabled = false;
+      next.textContent = "Send me my matches";
+    }
+  }
+
+  show(0);
+</script>

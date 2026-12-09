@@ -1,0 +1,57 @@
+---
+import Base from "../layouts/Base.astro";
+import { PILOTS, SITE_NAME, TEST_METRO } from "../lib/config.ts";
+
+// DECISION: replace with the real sales inbox once the domain is chosen.
+const SALES_EMAIL = "trainers@example.com";
+---
+<Base
+  title={`For dog trainers: clients matched to your specialty, no commission | ${SITE_NAME}`}
+  description={`Get owners matched to the problems you solve in ${TEST_METRO.name}. Keep the client and 100% of your fee. Founding pilot: $${PILOTS.flat.price} for ${PILOTS.flat.months} months, or pay only when you win a client.`}
+  canonicalPath="/for-trainers"
+>
+  <section class="hero">
+    <h1>Clients matched to what you're good at. No commission.</h1>
+    <p class="lede">
+      Owners tell us their dog's problem. We send them to the trainers who list that specialty, with your real prices and openings.
+      You keep the client, the relationship and the full fee.
+    </p>
+  </section>
+
+  <h2>Founding pilot in {TEST_METRO.name}: pick one</h2>
+  <div class="cards" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">
+    <div class="card">
+      <h3>${PILOTS.flat.price} for {PILOTS.flat.months} months</h3>
+      <p>A founding price for the first trainers in {TEST_METRO.name}. Every lead matched to you, a full profile, and a place in our first cost report.</p>
+    </div>
+    <div class="card">
+      <h3>Pay only when you win a client</h3>
+      <p>About ${PILOTS.perClient.regular} per client for regular training, ${PILOTS.perClient.boardAndTrain} for board-and-train. Nothing if the lead doesn't become a client.</p>
+    </div>
+  </div>
+  <p class="small muted">Pilot prices are being tested and may change for later sign-ups. Your pilot terms stay as agreed.</p>
+
+  <h2>Free listing</h2>
+  <p>
+    Every verified trainer gets a free profile and up to {PILOTS.freeLeadsPerMonth} matched leads a month.
+    Matches are chosen on fit only, so a paid plan never changes who an owner is matched with.
+    Paid placement shows only on browse pages, always labelled "Featured".
+  </p>
+
+  <h2>How it works</h2>
+  <ol>
+    <li>We build your profile from your website and check prices and openings with you by email or phone.</li>
+    <li>An owner answers 10 questions about their dog. Serious cases go only to behaviour professionals.</li>
+    <li>We call or text you before we send you a lead, then email you the owner's answers and contact details.</li>
+    <li>You reply to the owner directly. We never handle the booking or the payment.</li>
+    <li>Once a month, you tap one link to tell us if you're accepting, waitlisted or full.</li>
+  </ol>
+
+  <h2>Your profile, your call</h2>
+  <p>
+    Spot something wrong on your profile, or want it removed? Email <a href={`mailto:${SALES_EMAIL}`}>{SALES_EMAIL}</a>
+    and we'll fix or remove it within 2 business days.
+  </p>
+
+  <p><a class="btn" href={`mailto:${SALES_EMAIL}?subject=Founding%20pilot%20in%20${encodeURIComponent(TEST_METRO.name)}`}>Join the founding pilot</a></p>
+</Base>

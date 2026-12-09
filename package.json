@@ -1,0 +1,22 @@
+{
+  "name": "dog-trainer-directory",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "site"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace site",
+    "build": "npm run build --workspace site",
+    "preview:pages": "npm run build && wrangler pages dev site/dist",
+    "sample": "node scripts/make-sample.mjs",
+    "test": "node --test \"functions/**/*.test.ts\" && npm run test --workspace site",
+    "test:pipeline": "cd pipeline && python -m unittest discover -s tests -v",
+    "typecheck": "tsc -p functions/tsconfig.json && npm run check --workspace site"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250101.0",
+    "typescript": "^5.6.0",
+    "wrangler": "^4.0.0"
+  }
+}

@@ -1,0 +1,25 @@
+# Daily jobs (build plan, engineering basics):
+#  - ping Supabase so the free-tier project never pauses (it pauses after 7 days idle)
+#  - trigger a Cloudflare Pages rebuild so pages pick up ops edits and openings expire on time
+# Run it by hand from the Actions tab as the ops "publish now" button.
+name: Daily rebuild
+on:
+  schedule:
+    - cron: "0 9 * * *" # 09:00 UTC = 3am Central, 3pm Dhaka
+  workflow_dispatch:
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Keep Supabase awake
+        run: |
+          curl -fsS "$SUPABASE_URL/rest/v1/metros?select=slug&limit=1" \
+            -H "apikey: $SUPABASE_ANON_KEY" -H "Authorization: Bearer $SUPABASE_ANON_KEY" > /dev/null
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+      - name: Trigger Cloudflare Pages build
+        run: curl -fsS -X POST "$DEPLOY_HOOK" > /dev/null
+        env:
+          DEPLOY_HOOK: ${{ secrets.CF_PAGES_DEPLOY_HOOK }}

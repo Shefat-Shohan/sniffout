@@ -1,0 +1,20 @@
+---
+import Base from "../layouts/Base.astro";
+import { SITE_NAME } from "../lib/config.ts";
+---
+<Base title={`Privacy policy | ${SITE_NAME}`} description={`How ${SITE_NAME} handles your information.`} canonicalPath="/privacy" noindex>
+  <h1 style="margin-top:24px">Privacy policy</h1>
+  <p class="notice danger"><b>Draft.</b> Placeholder text for development. A US lawyer must review and replace this before the first real intake (build plan, privacy rule 1).</p>
+
+  <h2>What we collect</h2>
+  <p>Your answers to our questions about your dog, your ZIP code, and the contact details you give us.</p>
+
+  <h2>Who we share it with</h2>
+  <p>With your permission, we share your answers and contact details with up to 3 trainers we match you with. We don't sell your information.</p>
+
+  <h2>Analytics and advertising</h2>
+  <p>We use PostHog and Cloudflare Web Analytics to understand how the site is used, and the Meta Pixel and Conversions API to measure our Facebook and Instagram ads.</p>
+
+  <h2>Your choices</h2>
+  <p>Ask us to see, correct or delete your information at any time.</p>
+</Base>

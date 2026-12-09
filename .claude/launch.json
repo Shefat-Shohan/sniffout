@@ -1,0 +1,23 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "mock-supabase",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["scripts/mock-supabase.mjs"],
+      "port": 54399
+    },
+    {
+      "name": "pages",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["wrangler", "pages", "dev", "site/dist", "--port", "8788", "--binding", "SUPABASE_URL=http://127.0.0.1:54399", "--binding", "SUPABASE_SERVICE_ROLE_KEY=local-test-key"],
+      "port": 8788
+    },
+    {
+      "name": "astro-dev",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev"],
+      "port": 4321
+    }
+  ]
+}

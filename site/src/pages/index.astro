@@ -1,0 +1,53 @@
+---
+import Base from "../layouts/Base.astro";
+import { PROBLEMS, PROBLEM_PAGES, SITE_NAME, TEST_METRO } from "../lib/config.ts";
+import { getMetroTrainers } from "../lib/data.ts";
+import { pageStats } from "../lib/trainers.ts";
+import { money } from "../lib/format.ts";
+
+const trainers = await getMetroTrainers(TEST_METRO.slug);
+const stats = pageStats(trainers);
+const metroName = `${TEST_METRO.name}, ${TEST_METRO.state}`;
+---
+<Base
+  title={`${SITE_NAME}: Dog Trainers Matched to Your Dog's Problem`}
+  description={`Tell us what's going on with your dog. Get 3 trainers in ${metroName} matched to the problem, with verified all-in prices, current openings and training-only reviews.`}
+  jsonLd={[{ "@context": "https://schema.org", "@type": "WebSite", name: SITE_NAME, url: Astro.site?.href }]}
+>
+  <section class="hero">
+    <h1>What's going on with your dog?</h1>
+    <p class="lede">
+      Answer 10 quick questions and we'll match you with 3 professional trainers who work on that problem,
+      with real prices, current openings and reviews about training only.
+    </p>
+    <a class="btn" href="/match">Find my 3 trainers</a>
+    <p class="small muted" style="margin-top:10px">About 2 minutes. Free for owners. Now in {metroName}.</p>
+  </section>
+
+  <h2>Start with the problem</h2>
+  <div class="problem-grid">
+    {PROBLEMS.slice(0, 12).map((p) => <a href={`/match?problem=${p.code}`}>{p.label}</a>)}
+  </div>
+
+  <h2>Trainers in {metroName}</h2>
+  <div class="stats">
+    <div class="stat"><b>{stats.trainerCount}</b><span>trainers we've checked</span></div>
+    {stats.sessionMedian !== null && <div class="stat"><b>{money(stats.sessionMedian)}</b><span>typical private session, all-in</span></div>}
+    <div class="stat"><b>{stats.accepting}</b><span>taking new clients now</span></div>
+    <div class="stat"><b>{stats.tierACount}</b><span>hold an exam-based certification</span></div>
+  </div>
+  <p>
+    <a href={`/${TEST_METRO.slug}/dog-trainers`}>See all {TEST_METRO.name} trainers</a> ·
+    {PROBLEM_PAGES.map((p, i) => (
+      <>{i > 0 && " · "}<a href={`/${TEST_METRO.slug}/${p.slug}`}>{p.noun.toLowerCase()}</a></>
+    ))}
+  </p>
+
+  <h2>Why owners use us</h2>
+  <div class="cards" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">
+    <div class="card"><h3>Matched to the problem</h3><p>Reactivity, fear or a new puppy each need a different trainer. Serious cases go only to behaviour professionals.</p></div>
+    <div class="card"><h3>Prices you'll actually pay</h3><p>All-in prices, including travel fees, checked by our team and dated.</p></div>
+    <div class="card"><h3>Reviews about training only</h3><p>What the problem was, how many sessions, and how much it improved. No pet-sitting reviews mixed in.</p></div>
+    <div class="card"><h3>No middleman fee</h3><p>You pay the trainer directly. We never take a cut from you or from them.</p></div>
+  </div>
+</Base>

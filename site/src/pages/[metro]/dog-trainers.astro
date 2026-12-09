@@ -1,0 +1,117 @@
+---
+import Base from "../../layouts/Base.astro";
+import TrainerCard from "../../components/TrainerCard.astro";
+import { CREDENTIAL_TIERS, FORMATS, METROS, PROBLEMS, PROBLEM_PAGES, THRESHOLDS, type Metro } from "../../lib/config.ts";
+import { getMetroTrainers } from "../../lib/data.ts";
+import { browseOrder, pageStats } from "../../lib/trainers.ts";
+import { dateLabel, money } from "../../lib/format.ts";
+
+export function getStaticPaths() {
+  return METROS.map((metro) => ({ params: { metro: metro.slug }, props: { metro } }));
+}
+
+const { metro } = Astro.props as { metro: Metro };
+const trainers = (await getMetroTrainers(metro.slug)).sort((a, b) => browseOrder(a, b));
+const stats = pageStats(trainers);
+const place = `${metro.name}, ${metro.state}`;
+const indexable = stats.trainerCount >= THRESHOLDS.metroHub;
+const path = `/${metro.slug}/dog-trainers`;
+---
+<Base
+  title={`Dog Trainers in ${place}: Verified Prices and Openings`}
+  description={`${stats.trainerCount} dog trainers in ${place}${stats.sessionMin !== null ? `, private sessions ${money(stats.sessionMin)}–${money(stats.sessionMax!)} all-in` : ""}. Filter by problem, format and credentials.`}
+  noindex={!indexable}
+  canonicalPath={path}
+  crumbs={[{ name: "Home", href: "/" }, { name: `${metro.name} dog trainers`, href: path }]}
+>
+  <h1 style="margin-top:20px">Dog trainers in {place}</h1>
+  <p class="muted">
+    Every trainer below was checked by our team. Prices are all-in and dated; openings older than 45 days are hidden.{" "}
+    {stats.latestPriceCheck && <>Prices last verified {dateLabel(stats.latestPriceCheck)}.</>}
+  </p>
+
+  <div class="stats">
+    <div class="stat"><b>{stats.trainerCount}</b><span>trainers listed</span></div>
+    {stats.sessionMedian !== null && <div class="stat"><b>{money(stats.sessionMedian)}</b><span>median private session</span></div>}
+    {stats.sessionMin !== null && <div class="stat"><b>{money(stats.sessionMin)}–{money(stats.sessionMax!)}</b><span>private session range</span></div>}
+    <div class="stat"><b>{stats.accepting}</b><span>accepting new clients</span></div>
+  </div>
+
+  <p>
+    By problem:
+    {PROBLEM_PAGES.map((p, i) => <>{i > 0 && " · "}<a href={`/${metro.slug}/${p.slug}`}>{p.noun}</a></>)}
+    · <a href="/match">Get 3 matches for your dog</a>
+  </p>
+
+  <form class="filters" id="filters" aria-label="Filter trainers">
+    <label>Problem
+      <select name="problem">
+        <option value="">Any</option>
+        {PROBLEMS.map((p) => <option value={p.code}>{p.label}</option>)}
+      </select>
+    </label>
+    <label>Format
+      <select name="format">
+        <option value="">Any</option>
+        {FORMATS.map((f) => <option value={f.code}>{f.label}</option>)}
+      </select>
+    </label>
+    <label>Credential
+      <select name="tier">
+        <option value="">Any</option>
+        <option value="A">{CREDENTIAL_TIERS.A.label}</option>
+        <option value="AB">{CREDENTIAL_TIERS.A.label} or {CREDENTIAL_TIERS.B.label.toLowerCase()}</option>
+      </select>
+    </label>
+    <label>Max price a session
+      <select name="price">
+        <option value="">Any</option>
+        <option value="100">Up to $100</option>
+        <option value="150">Up to $150</option>
+        <option value="200">Up to $200</option>
+      </select>
+    </label>
+    <label style="flex-direction:row;align-items:center;gap:6px">
+      <input type="checkbox" name="accepting" /> Accepting new clients
+    </label>
+    <span class="small muted" id="count" aria-live="polite"></span>
+  </form>
+
+  <div class="cards" id="list">
+    {trainers.map((t) => <TrainerCard trainer={t} />)}
+  </div>
+  <p id="empty" class="notice info" hidden>No trainers match these filters. Try widening them, or <a href="/match">let us match you</a>.</p>
+</Base>
+
+<script>
+  // Client-side filters. Filter states are not separate URLs, so they are never indexed.
+  const form = document.getElementById("filters") as HTMLFormElement;
+  const cards = [...document.querySelectorAll<HTMLElement>(".trainer-card")];
+  const count = document.getElementById("count")!;
+  const empty = document.getElementById("empty")!;
+
+  function apply() {
+    const f = new FormData(form);
+    const problem = f.get("problem") as string;
+    const format = f.get("format") as string;
+    const tier = f.get("tier") as string;
+    const price = Number(f.get("price") || 0);
+    const accepting = f.get("accepting") === "on";
+    let shown = 0;
+    for (const c of cards) {
+      const d = c.dataset;
+      const ok =
+        (!problem || d.problems!.split(" ").includes(problem)) &&
+        (!format || d.formats!.split(" ").includes(format)) &&
+        (!tier || (d.tier !== "" && tier.includes(d.tier!))) &&
+        (!price || (d.price !== "" && Number(d.price) <= price)) &&
+        (!accepting || d.status === "accepting");
+      c.hidden = !ok;
+      if (ok) shown++;
+    }
+    count.textContent = `${shown} of ${cards.length} trainers`;
+    empty.hidden = shown > 0;
+  }
+  form.addEventListener("change", apply);
+  apply();
+</script>

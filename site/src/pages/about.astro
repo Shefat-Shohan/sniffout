@@ -1,0 +1,41 @@
+---
+import Base from "../layouts/Base.astro";
+import { SITE_NAME } from "../lib/config.ts";
+
+// DECISION: the build plan names the team and the US behaviour advisor here, by name.
+// Fill these in once the advisor is hired (due before routing goes live on 8 Jan).
+const ADVISOR: { name: string; credential: string; bio: string } | null = null;
+---
+<Base
+  title={`About ${SITE_NAME}`}
+  description={`Who we are, how we check trainers, and how ${SITE_NAME} makes money.`}
+  canonicalPath="/about"
+>
+  <h1 style="margin-top:24px">About {SITE_NAME}</h1>
+  <p class="lede">We help owners of dogs with real problems find the right professional, at a real price, with no middleman fee.</p>
+
+  <h2>How we check trainers</h2>
+  <ul>
+    <li><b>Prices</b> are all-in, including travel fees, and confirmed with the trainer by email or phone. Each shows the date we checked it.</li>
+    <li><b>Openings</b> come from a monthly check-in. Anything older than 45 days is hidden.</li>
+    <li><b>Credentials</b> are checked against public registries (CCPDT, IAABC, KPA, APDT). We say which ones we verified and which we didn't.</li>
+    <li><b>Methods</b> are what the trainer declares, shown with plain definitions.</li>
+    <li><b>Reviews</b> are about training only. Reviews from owners we matched are marked verified.</li>
+  </ul>
+
+  <h2>Serious cases</h2>
+  <p>
+    If a dog has bitten someone, or shows aggression around children, we match only with behaviour professionals.
+    Our routing rules are reviewed by a certified behaviour consultant. We give matching guidance, not a diagnosis.
+  </p>
+
+  <h2>How we make money</h2>
+  <p>Owners pay nothing. Trainers can list for free; some pay a flat monthly fee for a fuller profile. We never take a commission, and payment never changes who you're matched with.</p>
+
+  <h2>The team</h2>
+  {ADVISOR ? (
+    <p><b>{ADVISOR.name}</b>, {ADVISOR.credential}: {ADVISOR.bio}</p>
+  ) : (
+    <p class="notice">Team and advisor details to be added before launch.</p>
+  )}
+</Base>

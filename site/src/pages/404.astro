@@ -1,0 +1,9 @@
+---
+import Base from "../layouts/Base.astro";
+import { TEST_METRO } from "../lib/config.ts";
+---
+<Base title="Page not found" description="This page doesn't exist." noindex>
+  <h1 style="margin-top:24px">We couldn't find that page</h1>
+  <p>It may have moved, or the trainer may no longer be listed.</p>
+  <p><a class="btn" href="/match">Find a trainer for your dog</a> <a href={`/${TEST_METRO.slug}/dog-trainers`}>or browse {TEST_METRO.name} trainers</a></p>
+</Base>

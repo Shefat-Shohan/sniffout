@@ -1,0 +1,171 @@
+---
+import Base from "../../layouts/Base.astro";
+import { CREDENTIAL_TIERS, METROS, SCORECARD_ITEMS, formatLabel, problemLabel } from "../../lib/config.ts";
+import { getTrainers } from "../../lib/data.ts";
+import { freshAvailability, isPriceStale, outcomesByProblem, sessionPrice, type Trainer } from "../../lib/trainers.ts";
+import { dateLabel, money } from "../../lib/format.ts";
+
+export async function getStaticPaths() {
+  return (await getTrainers()).map((trainer) => ({ params: { slug: trainer.slug }, props: { trainer } }));
+}
+
+const { trainer: t } = Astro.props as { trainer: Trainer };
+const metro = METROS.find((m) => m.slug === t.metro_slug)!;
+const city = metro?.name ?? t.base_area ?? "";
+const avail = freshAvailability(t);
+const price = sessionPrice(t);
+const outcomes = outcomesByProblem(t.reviews);
+const isBT = t.formats.some((f) => f.format === "board_and_train");
+const priceOrder = ["session", "package", "group_course", "board_and_train", "consult", "travel"];
+const prices = [...t.prices].sort((a, b) => priceOrder.indexOf(a.item) - priceOrder.indexOf(b.item) || a.amount_cents - b.amount_cents);
+const statusLabel = { accepting: "Accepting new clients", waitlist: "Waitlist", full: "Full" } as const;
+const verificationLabel = { verified: "Came through our match", invited: "Invited by the trainer", unverified: "Unverified" } as const;
+const outcomeLabel = { much_better: "Much better", somewhat_better: "Somewhat better", no_change: "No change", worse: "Worse" } as const;
+const toolLabel = (s: string) => s.replace(/_/g, " ").replace("e collar", "e-collar");
+const path = `/trainers/${t.slug}`;
+const site = Astro.site ?? new URL("https://example.com");
+
+// LocalBusiness with prices and our training-review rating (build plan, technical SEO).
+const avgValue = t.reviews.filter((r) => r.value_rating).length
+  ? t.reviews.reduce((s, r) => s + (r.value_rating ?? 0), 0) / t.reviews.filter((r) => r.value_rating).length
+  : null;
+const ld = {
+  "@context": "https://schema.org",
+  "@type": "LocalBusiness",
+  name: t.business_name,
+  url: new URL(path, site).href,
+  ...(t.website && { sameAs: [t.website] }),
+  ...(t.phone && { telephone: t.phone }),
+  address: { "@type": "PostalAddress", addressLocality: t.base_area ?? city, addressRegion: metro?.state, addressCountry: "US" },
+  ...(price && { priceRange: `${money(price.amount_cents)} per session` }),
+  ...(avgValue && { aggregateRating: { "@type": "AggregateRating", ratingValue: avgValue.toFixed(1), reviewCount: t.reviews.length, bestRating: 5 } }),
+};
+---
+<Base
+  title={`${t.business_name}, Dog Trainer in ${city}: Prices and Reviews`}
+  description={`${t.business_name} in ${t.base_area ?? city}: ${t.formats.map((f) => formatLabel(f.format).toLowerCase()).join(", ")}${price ? `, ${money(price.amount_cents)} a session all-in` : ""}. Specialties: ${t.specialties.slice(0, 3).map((s) => problemLabel(s.problem_code).toLowerCase()).join(", ")}.`}
+  canonicalPath={path}
+  crumbs={[
+    { name: "Home", href: "/" },
+    { name: `${city} dog trainers`, href: `/${t.metro_slug}/dog-trainers` },
+    { name: t.business_name, href: path },
+  ]}
+  jsonLd={[ld]}
+>
+  <h1 style="margin-top:20px">{t.business_name}</h1>
+  <p class="muted">
+    {t.trainer_names && <>{t.trainer_names} · </>}{t.base_area}
+    {t.address && <> · {t.address}</>}
+    {t.years_in_business && <> · {t.years_in_business} years in business</>}
+    {t.franchise_tag && <> · Part of {t.franchise_tag}</>}
+  </p>
+  <div>
+    {t.formats.map((f) => <span class="chip neutral">{formatLabel(f.format)}</span>)}
+    {t.claim_status !== "claimed" && <span class="chip warn">Not yet claimed by the trainer</span>}
+  </div>
+
+  <div class="profile-grid" style="margin-top:20px">
+    <div>
+      <h2 style="margin-top:0">Works with</h2>
+      <div>{t.specialties.map((s) => <span class="chip">{problemLabel(s.problem_code)}</span>)}</div>
+
+      <h2>Prices</h2>
+      {prices.length ? (
+        <table class="data">
+          <thead><tr><th>What</th><th>Price</th><th>Checked</th></tr></thead>
+          <tbody>
+            {prices.map((p) => (
+              <tr>
+                <td>{p.label ?? p.item}{p.sessions && p.sessions > 1 && <span class="muted small"> ({money(Math.round(p.amount_cents / p.sessions / 100) * 100)} a session)</span>}</td>
+                <td><b>{p.amount_cents === 0 ? "Free" : money(p.amount_cents)}</b>{p.all_in ? <span class="small muted"> all-in</span> : <span class="small muted"> plus fees</span>}</td>
+                <td class="small">{isPriceStale(p) ? <span class="chip warn">Not re-checked in 12+ months</span> : <>Verified {dateLabel(p.verified_at)} <span class="muted">({p.source === "ops" ? "by phone or email" : p.source})</span></>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : <p class="muted">Prices not yet verified.</p>}
+
+      {isBT && t.scorecard && (
+        <>
+          <h2>Board-and-train safety scorecard</h2>
+          <p class="small muted">Each item reads "self-reported" until our team checks it by phone or document.</p>
+          <table class="data">
+            <tbody>
+              {SCORECARD_ITEMS.map((item) => {
+                const v = t.scorecard?.[item.code];
+                return (
+                  <tr>
+                    <th scope="row">{item.label}</th>
+                    <td>{v?.value ?? <span class="muted">Not stated</span>}</td>
+                    <td class="small">{v ? (v.status === "verified" ? <span class="verified">Verified</span> : <span class="muted">Self-reported</span>) : ""}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </>
+      )}
+
+      <h2>Training results</h2>
+      {outcomes.length ? (
+        <>
+          <ul>
+            {outcomes.map((o) => <li><b>{problemLabel(o.problem_code)}:</b> {o.count} {o.count === 1 ? "owner" : "owners"}, {o.muchBetterPct}% much better, {o.rehirePct}% would hire again</li>)}
+          </ul>
+          {t.reviews.slice(0, 8).map((r) => (
+            <div class="card" style="margin-bottom:10px">
+              <div class="small muted">
+                {r.problem_code && problemLabel(r.problem_code)}{r.sessions && <> · {r.sessions} sessions</>}{r.format && <> · {formatLabel(r.format)}</>} · {verificationLabel[r.verification]}
+              </div>
+              <b>{outcomeLabel[r.outcome]}</b>{r.would_rehire ? " · Would hire again" : ""}
+              {r.text && <p style="margin:6px 0 0">{r.text}</p>}
+            </div>
+          ))}
+        </>
+      ) : <p class="muted">No training reviews yet. We only show reviews about training, never pet sitting or walking.</p>}
+    </div>
+
+    <aside>
+      <div class="card">
+        <h3>Openings</h3>
+        {avail ? (
+          <p><b>{statusLabel[avail.status]}</b>{avail.next_opening && avail.status !== "full" && <><br />Next opening {dateLabel(avail.next_opening)}</>}<br /><span class="small muted">Checked {dateLabel(avail.checked_in_at)}</span></p>
+        ) : <p class="muted">Not confirmed in the last 45 days.</p>}
+        <a class="btn" href={`/match?trainer=${t.slug}`}>Get matched</a>
+      </div>
+
+      <div class="card" style="margin-top:14px">
+        <h3>Credentials</h3>
+        {t.credentials.length ? (
+          <ul style="padding-left:18px;margin:0">
+            {t.credentials.map((c) => (
+              <li>
+                {c.type}{c.issuer && <span class="muted"> ({c.issuer})</span>}<br />
+                <span class="small">{CREDENTIAL_TIERS[c.tier].blurb}. {c.status === "verified" ? <span class="verified">Verified in the public registry {dateLabel(c.verified_at)}</span> : c.status === "submitted" ? "Proof submitted, check pending" : "Not verified"}</span>
+              </li>
+            ))}
+          </ul>
+        ) : <p class="muted">No credentials listed.</p>}
+      </div>
+
+      {t.methods && (
+        <div class="card" style="margin-top:14px">
+          <h3>Methods (self-declared)</h3>
+          <p>{t.methods.declared_approach}</p>
+          {t.methods.tools_used.length > 0 && <p class="small">Tools: {t.methods.tools_used.map(toolLabel).join(", ")}</p>}
+        </div>
+      )}
+
+      <div class="card" style="margin-top:14px">
+        <h3>Contact</h3>
+        <p class="small" style="margin:0">
+          {t.website && <><a href={t.website} rel="nofollow noopener" target="_blank">Website</a><br /></>}
+          {t.phone && <>{t.phone}<br /></>}
+          {t.google_url && <><a href={t.google_url} rel="nofollow noopener" target="_blank">Google reviews</a> (Google's, not ours)<br /></>}
+          {t.liability_insurance && <>Liability insurance (self-declared)<br /></>}
+        </p>
+      </div>
+      <p class="small muted" style="margin-top:14px">Is this your business? <a href="/for-trainers">Claim or correct this profile</a>.</p>
+    </aside>
+  </div>
+</Base>

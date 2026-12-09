@@ -1,0 +1,68 @@
+---
+import type { Trainer } from "../lib/trainers.ts";
+import { bestTier, freshAvailability, isPriceStale, outcomesByProblem, sessionPrice, hasFormat } from "../lib/trainers.ts";
+import { CREDENTIAL_TIERS, formatLabel, problemLabel } from "../lib/config.ts";
+import { dateLabel, money } from "../lib/format.ts";
+
+interface Props {
+  trainer: Trainer;
+  /** Problem this page is about: its specialty is listed first and its outcomes are shown. */
+  problem?: string;
+}
+
+const { trainer: t, problem } = Astro.props;
+const price = sessionPrice(t);
+const stale = price ? isPriceStale(price) : false;
+const avail = freshAvailability(t);
+const tier = bestTier(t);
+const outcome = problem ? outcomesByProblem(t.reviews).find((o) => o.problem_code === problem) : undefined;
+const specs = [...t.specialties].sort((a, b) => Number(b.problem_code === problem) - Number(a.problem_code === problem));
+const statusLabel = { accepting: "Accepting new clients", waitlist: "Waitlist", full: "Full" } as const;
+---
+<article
+  class="card trainer-card"
+  data-formats={t.formats.map((f) => f.format).join(" ")}
+  data-problems={t.specialties.map((s) => s.problem_code).join(" ")}
+  data-tier={tier ?? ""}
+  data-price={price && !stale ? price.amount_cents / 100 : ""}
+  data-status={avail?.status ?? ""}
+>
+  <div class="row">
+    <div>
+      <h3><a href={`/trainers/${t.slug}`}>{t.business_name}</a></h3>
+      <div class="muted small">
+        {t.base_area}
+        {t.service_radius_miles && hasFormat(t, "in_home") && <> · travels up to {t.service_radius_miles} miles</>}
+        {t.years_in_business && <> · {t.years_in_business} {t.years_in_business === 1 ? "year" : "years"} in business</>}
+      </div>
+    </div>
+    <div class="price">
+      {price ? (
+        <>
+          <b>{money(price.amount_cents)}</b> <span class="small muted">a session, all-in</span>
+          <div class="small muted">{stale ? <span class="chip warn">Price not re-checked in 12+ months</span> : <>Verified {dateLabel(price.verified_at)}</>}</div>
+        </>
+      ) : (
+        <span class="small muted">Price not yet verified</span>
+      )}
+    </div>
+  </div>
+
+  <div style="margin-top:10px">
+    {specs.slice(0, 4).map((s) => <span class={s.problem_code === problem ? "chip" : "chip neutral"}>{problemLabel(s.problem_code)}</span>)}
+  </div>
+
+  <ul class="facts">
+    <li>{t.formats.map((f) => formatLabel(f.format)).join(", ")}</li>
+    {tier && <li>{CREDENTIAL_TIERS[tier].label}</li>}
+    {avail ? <li>{statusLabel[avail.status]} <span class="small">(checked {dateLabel(avail.checked_in_at)})</span></li> : <li>Openings not confirmed recently</li>}
+    {outcome ? (
+      <li>{problemLabel(outcome.problem_code)}: {outcome.count} {outcome.count === 1 ? "owner" : "owners"}, {outcome.muchBetterPct}% much better</li>
+    ) : t.reviews.length > 0 ? (
+      <li>{t.reviews.length} training {t.reviews.length === 1 ? "review" : "reviews"}</li>
+    ) : (
+      <li>No training reviews yet</li>
+    )}
+  </ul>
+</article>
+

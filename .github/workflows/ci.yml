@@ -1,0 +1,30 @@
+# Runs on every pull request and on main. Cloudflare Pages builds a preview for each PR itself.
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  site-and-functions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run typecheck
+      - run: npm run build # sample data, so no secrets needed
+
+  pipeline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m unittest discover -s tests -v
+        working-directory: pipeline
