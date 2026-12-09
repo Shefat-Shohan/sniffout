@@ -1,0 +1,48 @@
+---
+import Base from "../layouts/Base.astro";
+---
+<Base title="Correct or remove a profile" description="Ask us to correct or remove a trainer profile." canonicalPath="/trainer-request" noindex>
+  <div class="intake" style="margin-top:24px">
+    <h1>Correct or remove a profile</h1>
+    <p class="muted">Trainers can correct or remove their profile at any time. We handle every request within 2 business days.</p>
+    <form id="req-form">
+      <div class="field"><span>What do you need?</span>
+        <div class="options two">
+          <label class="option"><input type="radio" name="kind" value="correction" checked />Correct something</label>
+          <label class="option"><input type="radio" name="kind" value="removal" />Remove the profile</label>
+        </div></div>
+      <label class="field"><span>Profile link (if you have it)</span><input type="text" name="slug" placeholder="e.g. /trainers/your-business" /></label>
+      <label class="field"><span>Your name</span><input type="text" name="name" maxlength="120" /></label>
+      <label class="field"><span>Email</span><input type="email" name="email" required maxlength="200" /></label>
+      <label class="field"><span>What should change?</span><textarea name="message" rows="5" required maxlength="4000"></textarea></label>
+      <input type="text" name="website" tabindex="-1" autocomplete="off" class="visually-hidden" aria-hidden="true" />
+      <p class="error" id="err" hidden></p>
+      <button class="btn">Send</button>
+    </form>
+  </div>
+</Base>
+<script>
+  const form = document.getElementById("req-form") as HTMLFormElement;
+  const p = new URLSearchParams(location.search);
+  const trainer = p.get("trainer");
+  if (trainer) (form.elements.namedItem("slug") as HTMLInputElement).value = trainer;
+  if (p.get("kind") === "removal") (form.querySelector("input[value=removal]") as HTMLInputElement).checked = true;
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = new FormData(form);
+    const slug = String(f.get("slug") ?? "").trim().replace(/^.*\/trainers\//, "").replace(/[/?#].*$/, "");
+    const res = await fetch("/api/trainer-request", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ kind: f.get("kind"), slug, name: f.get("name"), email: f.get("email"), message: f.get("message"), website: f.get("website") }),
+    });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = document.getElementById("err")!;
+      err.textContent = d.error ?? "Something went wrong.";
+      err.hidden = false;
+      return;
+    }
+    form.outerHTML = `<p class="notice info">Thanks. We'll reply within 2 business days.</p>`;
+  });
+</script>

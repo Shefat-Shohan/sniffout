@@ -1,0 +1,52 @@
+---
+// National cost report: "What dog training costs in America", built from verified prices.
+// Indexed once at least 3 metros clear the cost-page threshold.
+import Base from "../layouts/Base.astro";
+import { THRESHOLDS } from "../lib/config.ts";
+import { getMetroTrainers, getMetros, getTrainers } from "../lib/data.ts";
+import { costTable } from "../lib/trainers.ts";
+import { dateLabel, money, pageYear } from "../lib/format.ts";
+
+const MIN_METROS = 3;
+const y = pageYear();
+const metros = await getMetros();
+const perMetro = await Promise.all(metros.map(async (m) => ({ m, cost: costTable(await getMetroTrainers(m.slug)) })));
+const ready = perMetro.filter((x) => x.cost.pricedTrainers >= THRESHOLDS.metroCost);
+const national = costTable(await getTrainers());
+const session = national.rows.find((r) => r.key === "session");
+---
+<Base
+  title={`What Dog Training Costs in America, ${y}`}
+  description={session ? `Private dog training sessions cost a median ${money(session.median)} across ${national.pricedTrainers} trainers in ${metros.length} US metros. Verified all-in prices, by city and type.` : "What dog training costs in the US, from verified prices."}
+  noindex={ready.length < MIN_METROS}
+  canonicalPath="/dog-training-cost"
+  crumbs={[{ name: "Home", href: "/" }, { name: "Dog training costs", href: "/dog-training-cost" }]}
+>
+  <h1 style="margin-top:20px">What dog training costs in America, {y}</h1>
+  <p class="lede">
+    Every price here was confirmed with the trainer by our team and is shown all-in. {national.pricedTrainers} trainers in {metros.length} metros.{" "}
+    {national.latest && <>Last verified {dateLabel(national.latest)}.</>}
+  </p>
+
+  <h2>Across all metros</h2>
+  <table class="data">
+    <thead><tr><th>Type</th><th>Median</th><th>Range</th><th>Trainers</th></tr></thead>
+    <tbody>{national.rows.map((r) => <tr><td>{r.label}</td><td><b>{money(r.median)}</b> <span class="small muted">{r.unit}</span></td><td>{money(r.min)}–{money(r.max)}</td><td>{r.count}</td></tr>)}</tbody>
+  </table>
+
+  <h2>By metro</h2>
+  <table class="data">
+    <thead><tr><th>Metro</th><th>Private session (median)</th><th>Board-and-train, 2 weeks (median)</th><th>Trainers priced</th></tr></thead>
+    <tbody>
+      {perMetro.map(({ m, cost }) => (
+        <tr>
+          <td><a href={`/${m.slug}/dog-training-cost`}>{m.name}, {m.state}</a></td>
+          <td>{cost.rows.find((r) => r.key === "session") ? money(cost.rows.find((r) => r.key === "session")!.median) : "–"}</td>
+          <td>{cost.rows.find((r) => r.key === "bt2") ? money(cost.rows.find((r) => r.key === "bt2")!.median) : "–"}</td>
+          <td>{cost.pricedTrainers}</td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+  <p class="small muted">Journalists: you're welcome to quote these figures with a link to this page. Email us for the underlying data.</p>
+</Base>

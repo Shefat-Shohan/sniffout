@@ -1,73 +1,137 @@
 ---
-// Metro x problem pages, e.g. /austin-tx/reactive-dog-trainers.
+// Metro x problem pages (/austin-tx/reactive-dog-trainers) and metro x format pages (/austin-tx/board-and-train).
+// Every page carries numbers no other page has; below its publish threshold it is noindex.
 import Base from "../../layouts/Base.astro";
 import TrainerCard from "../../components/TrainerCard.astro";
-import { METROS, PROBLEM_PAGES, THRESHOLDS, problemLabel, type Metro, type ProblemPage } from "../../lib/config.ts";
-import { getMetroTrainers } from "../../lib/data.ts";
-import { bestTier, browseOrder, hasSpecialty, outcomesByProblem, pageStats } from "../../lib/trainers.ts";
+import AskBox from "../../components/AskBox.astro";
+import FeaturedStrip from "../../components/FeaturedStrip.astro";
+import { FORMAT_PAGES, PROBLEM_PAGES, SCORECARD_ITEMS, THRESHOLDS, problemLabel, type FormatPage, type Metro, type ProblemPage } from "../../lib/config.ts";
+import { getMetroTrainers, getMetros } from "../../lib/data.ts";
+import { bestTier, browseOrder, hasFormat, hasSpecialty, outcomesByProblem, pageStats, type Trainer } from "../../lib/trainers.ts";
 import { dateLabel, money, pageYear } from "../../lib/format.ts";
 
-export function getStaticPaths() {
-  return METROS.flatMap((metro) =>
-    PROBLEM_PAGES.map((page) => ({ params: { metro: metro.slug, page: page.slug }, props: { metro, page } })),
-  );
+type Page = { kind: "problem"; page: ProblemPage } | { kind: "format"; page: FormatPage };
+
+export async function getStaticPaths() {
+  const metros = await getMetros();
+  return metros.flatMap((metro) => [
+    ...PROBLEM_PAGES.map((page) => ({ params: { metro: metro.slug, page: page.slug }, props: { metro, p: { kind: "problem", page } as Page } })),
+    ...FORMAT_PAGES.map((page) => ({ params: { metro: metro.slug, page: page.slug }, props: { metro, p: { kind: "format", page } as Page } })),
+  ]);
 }
 
-const { metro, page } = Astro.props as { metro: Metro; page: ProblemPage };
+const { metro, p } = Astro.props as { metro: Metro; p: Page };
 const all = await getMetroTrainers(metro.slug);
-const trainers = all.filter((t) => hasSpecialty(t, page.problem)).sort((a, b) => browseOrder(a, b));
-const stats = pageStats(trainers, page.problem);
+const isProblem = p.kind === "problem";
+const problem = isProblem ? p.page.problem : undefined;
+const trainers = all
+  .filter((t) => (p.kind === "problem" ? hasSpecialty(t, p.page.problem) : hasFormat(t, p.page.format)))
+  .sort((a, b) => browseOrder(a, b));
+const stats = pageStats(trainers, problem);
 const place = `${metro.name}, ${metro.state}`;
-const indexable = stats.trainerCount >= THRESHOLDS.metroProblem;
-const path = `/${metro.slug}/${page.slug}`;
+const threshold = isProblem ? THRESHOLDS.metroProblem : THRESHOLDS.metroFormat;
+const indexable = stats.trainerCount >= threshold;
+const path = `/${metro.slug}/${p.page.slug}`;
 const tiers = { A: 0, B: 0, C: 0, none: 0 };
 for (const t of trainers) tiers[bestTier(t) ?? "none"]++;
-const outcomes = outcomesByProblem(trainers.flatMap((t) => t.reviews)).find((o) => o.problem_code === page.problem);
+const outcomes = problem ? outcomesByProblem(trainers.flatMap((t) => t.reviews)).find((o) => o.problem_code === problem) : undefined;
 const y = pageYear();
-const others = PROBLEM_PAGES.filter((p) => p.slug !== page.slug);
+const isBT = p.kind === "format" && p.page.format === "board_and_train";
+
+// Board-and-train: program prices by length and a scorecard comparison.
+const btPrice = (t: Trainer, weeks: number) => t.prices.find((x) => x.item === "board_and_train" && x.program_weeks === weeks)?.amount_cents;
+const btLengths = isBT ? [...new Set(trainers.flatMap((t) => t.prices.filter((x) => x.item === "board_and_train" && x.program_weeks).map((x) => x.program_weeks!)))].sort() : [];
+const btRange = (weeks: number) => {
+  const v = trainers.map((t) => btPrice(t, weeks)).filter((x): x is number => x != null);
+  return v.length ? { min: Math.min(...v), max: Math.max(...v), n: v.length } : null;
+};
+const scoreKeys = ["overnight_staff", "daily_updates", "owner_visits", "refund_contract", "emergency_vet"];
+const verifiedCount = (t: Trainer) => Object.values(t.scorecard ?? {}).filter((v) => v.status === "verified").length;
+
+const title = isProblem
+  ? `${p.page.noun} in ${place}: Prices and Reviews (${y})`
+  : `${p.page.noun} in ${place}: ${(p.page as FormatPage).titleSuffix}`;
+const description = isBT && btLengths.length
+  ? `${stats.trainerCount} board-and-train programs in ${place}. ${btLengths.map((w) => { const r = btRange(w)!; return `${w} weeks: ${money(r.min)}–${money(r.max)}`; }).join("; ")}. Compare safety scorecards.`
+  : `${stats.trainerCount} trainers in ${place}${isProblem ? ` who work with ${(p.page as ProblemPage).short}` : ""}${stats.sessionMin !== null ? `. Private sessions ${money(stats.sessionMin)}–${money(stats.sessionMax!)} all-in, verified by our team` : ""}.`;
+const siblings = [...PROBLEM_PAGES, ...FORMAT_PAGES].filter((x) => x.slug !== p.page.slug);
 ---
 <Base
-  title={`${page.noun} in ${place}: Prices and Reviews (${y})`}
-  description={`${stats.trainerCount} trainers in ${place} who work with ${page.short}${stats.sessionMin !== null ? `. Private sessions ${money(stats.sessionMin)}–${money(stats.sessionMax!)} all-in, verified by our team` : ""}.`}
+  title={title}
+  description={description}
   noindex={!indexable}
   canonicalPath={path}
   crumbs={[
     { name: "Home", href: "/" },
     { name: `${metro.name} dog trainers`, href: `/${metro.slug}/dog-trainers` },
-    { name: page.noun, href: path },
+    { name: p.page.noun, href: path },
   ]}
 >
-  <h1 style="margin-top:20px">{page.noun} in {place}</h1>
-  <p class="lede">{page.intro}</p>
+  <h1 style="margin-top:20px">{p.page.noun} in {place}</h1>
+  <p class="lede">{p.page.intro}</p>
+
+  <AskBox />
 
   <div class="stats">
-    <div class="stat"><b>{stats.trainerCount}</b><span>trainers list {problemLabel(page.problem).toLowerCase()}</span></div>
-    {stats.sessionMin !== null && <div class="stat"><b>{money(stats.sessionMin)}–{money(stats.sessionMax!)}</b><span>private session, all-in ({stats.pricedCount} verified prices)</span></div>}
-    {stats.sessionMedian !== null && <div class="stat"><b>{money(stats.sessionMedian)}</b><span>median session</span></div>}
+    <div class="stat"><b>{stats.trainerCount}</b><span>{isProblem ? `trainers list ${problemLabel(problem!).toLowerCase()}` : isBT ? "programs" : "trainers"}</span></div>
+    {isBT
+      ? btLengths.map((w) => { const r = btRange(w)!; return <div class="stat"><b>{money(r.min)}–{money(r.max)}</b><span>{w}-week program, all-in ({r.n} prices)</span></div>; })
+      : stats.sessionMin !== null && <div class="stat"><b>{money(stats.sessionMin)}–{money(stats.sessionMax!)}</b><span>private session, all-in ({stats.pricedCount} verified prices)</span></div>}
+    {!isBT && stats.sessionMedian !== null && <div class="stat"><b>{money(stats.sessionMedian)}</b><span>median session</span></div>}
     <div class="stat"><b>{tiers.A}</b><span>hold an exam-based certification</span></div>
     {outcomes && <div class="stat"><b>{outcomes.muchBetterPct}%</b><span>of {outcomes.count} owners say much better</span></div>}
   </div>
 
   <p class="muted small">
-    Of these {stats.trainerCount} trainers, {tiers.A} hold an exam-based certification, {tiers.B} finished a training school,{" "}
+    Of these {stats.trainerCount}, {tiers.A} hold an exam-based certification, {tiers.B} finished a training school,{" "}
     {tiers.C} were trained by a company, and {tiers.none} list no credential. {stats.accepting} are taking new clients.{" "}
     {stats.latestPriceCheck && <>Prices last verified {dateLabel(stats.latestPriceCheck)}.</>}
   </p>
 
-  <div class="notice info">
-    Not sure which trainer fits? <a href={`/match?problem=${page.problem}`}>Answer 10 questions</a> and we'll send you 3 matches.
-    If your dog has bitten someone, the questions make sure you're matched with a behaviour professional.
-  </div>
+  {isBT && trainers.length > 0 && (
+    <>
+      <h2>Safety scorecards compared</h2>
+      <p class="small muted">From each program's scorecard. "Self-reported" until our team checks it by phone or document. <a href="/guides/board-and-train-safety">What to check before you book</a>.</p>
+      <div style="overflow-x:auto">
+        <table class="data">
+          <thead><tr><th>Program</th>{scoreKeys.map((k) => <th>{SCORECARD_ITEMS.find((i) => i.code === k)!.label}</th>)}<th>Checked by us</th></tr></thead>
+          <tbody>
+            {trainers.map((t) => (
+              <tr>
+                <td><a href={`/trainers/${t.slug}`}>{t.business_name}</a></td>
+                {scoreKeys.map((k) => <td class="small">{t.scorecard?.[k]?.value ?? <span class="muted">Not stated</span>}{t.scorecard?.[k]?.status === "verified" && <span class="verified"> ✓</span>}</td>)}
+                <td class="small">{verifiedCount(t)} of {SCORECARD_ITEMS.length}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <h2>Programs</h2>
+    </>
+  )}
+
+  {!isBT && (
+    <div class="notice info">
+      Not sure which trainer fits? <a href={problem ? `/match?problem=${problem}` : "/match"}>Answer 10 questions</a> and we'll send you 3 matches.
+      If your dog has bitten someone, the questions make sure you're matched with a behaviour professional.
+    </div>
+  )}
+
+  <FeaturedStrip trainers={trainers} problem={problem} />
 
   {trainers.length ? (
-    <div class="cards">{trainers.map((t) => <TrainerCard trainer={t} problem={page.problem} />)}</div>
+    <div class="cards">{trainers.map((t) => <TrainerCard trainer={t} problem={problem} />)}</div>
   ) : (
     <p>We haven't verified any trainers for this yet. <a href="/match">Tell us about your dog</a> and we'll search by hand.</p>
   )}
 
+  {isProblem && problem === "leash_reactivity" && <p style="margin-top:20px">New to reactivity? Read <a href="/guides/leash-reactivity">how to help a leash-reactive dog</a>.</p>}
+  {isProblem && problem === "puppy_basics" && <p style="margin-top:20px">Read <a href="/guides/puppy-foundations">puppy training foundations</a> first.</p>}
+
   <h2>More {metro.name} trainers</h2>
   <p>
-    {others.map((p, i) => <>{i > 0 && " · "}<a href={`/${metro.slug}/${p.slug}`}>{p.noun}</a></>)}
+    {siblings.map((x, i) => <>{i > 0 && " · "}<a href={`/${metro.slug}/${x.slug}`}>{x.noun}</a></>)}
+    · <a href={`/${metro.slug}/dog-training-cost`}>What dog training costs in {metro.name}</a>
     · <a href={`/${metro.slug}/dog-trainers`}>All {metro.name} trainers</a>
   </p>
 </Base>

@@ -1,0 +1,89 @@
+---
+// Metro cost page: what training costs, from verified prices only. Publishes at 10+ trainers with verified prices.
+import Base from "../../layouts/Base.astro";
+import AskBox from "../../components/AskBox.astro";
+import { THRESHOLDS, type Metro } from "../../lib/config.ts";
+import { getMetroTrainers, getMetros } from "../../lib/data.ts";
+import { costTable } from "../../lib/trainers.ts";
+import { dateLabel, money, pageYear } from "../../lib/format.ts";
+
+export async function getStaticPaths() {
+  return (await getMetros()).map((metro) => ({ params: { metro: metro.slug }, props: { metro } }));
+}
+
+const { metro } = Astro.props as { metro: Metro };
+const trainers = await getMetroTrainers(metro.slug);
+const cost = costTable(trainers);
+const y = pageYear();
+const place = `${metro.name}, ${metro.state}`;
+const path = `/${metro.slug}/dog-training-cost`;
+const indexable = cost.pricedTrainers >= THRESHOLDS.metroCost;
+const session = cost.rows.find((r) => r.key === "session");
+const pkg = cost.rows.find((r) => r.key === "package");
+const bt = cost.rows.filter((r) => r.key.startsWith("bt"));
+
+// Plain-sentence facts, easy for search engines and AI assistants to quote.
+const facts = [
+  session && `A private dog training session in ${metro.name} costs ${money(session.min)} to ${money(session.max)} all-in, with a median of ${money(session.median)} (${session.count} trainers).`,
+  pkg && `Package deals bring the median price down to ${money(pkg.median)} a session.`,
+  ...bt.map((r) => `A ${r.label.replace("Board-and-train, ", "").replace(/ weeks?$/, "-week")} board-and-train program costs ${money(r.min)} to ${money(r.max)} (median ${money(r.median)}).`),
+  cost.freeConsultPct !== null && `${cost.freeConsultPct}% of trainers who list a consult offer it free.`,
+].filter(Boolean) as string[];
+
+const faq = {
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  mainEntity: [
+    session && { "@type": "Question", name: `How much does dog training cost in ${metro.name}?`, acceptedAnswer: { "@type": "Answer", text: facts[0] } },
+    bt.length && { "@type": "Question", name: `How much does board-and-train cost in ${metro.name}?`, acceptedAnswer: { "@type": "Answer", text: facts.filter((f) => f.includes("board-and-train")).join(" ") } },
+  ].filter(Boolean),
+};
+---
+<Base
+  title={`How Much Does Dog Training Cost in ${metro.name}? (${y} Prices)`}
+  description={session ? `Dog training in ${place} costs ${money(session.min)}–${money(session.max)} a private session, median ${money(session.median)}. Verified all-in prices from ${cost.pricedTrainers} local trainers.` : `What dog training costs in ${place}, from verified prices.`}
+  noindex={!indexable}
+  canonicalPath={path}
+  crumbs={[
+    { name: "Home", href: "/" },
+    { name: `${metro.name} dog trainers`, href: `/${metro.slug}/dog-trainers` },
+    { name: "Training costs", href: path },
+  ]}
+  jsonLd={faq.mainEntity.length ? [faq] : []}
+>
+  <h1 style="margin-top:20px">How much does dog training cost in {metro.name}?</h1>
+  <p class="lede">
+    Prices from {cost.pricedTrainers} {metro.name} trainers, confirmed with each one by our team and shown all-in, including travel fees.{" "}
+    {cost.latest && <>Last verified {dateLabel(cost.latest)}.</>}
+  </p>
+
+  {facts.length > 0 && <ul>{facts.map((f) => <li>{f}</li>)}</ul>}
+
+  {cost.rows.length ? (
+    <table class="data" style="margin-top:16px">
+      <thead><tr><th>Type</th><th>Median</th><th>Range</th><th>Trainers</th></tr></thead>
+      <tbody>
+        {cost.rows.map((r) => (
+          <tr><td>{r.label}</td><td><b>{money(r.median)}</b> <span class="small muted">{r.unit}</span></td><td>{money(r.min)}–{money(r.max)}</td><td>{r.count}</td></tr>
+        ))}
+      </tbody>
+    </table>
+  ) : <p>We haven't verified enough prices in {metro.name} yet.</p>}
+
+  <h2>What changes the price</h2>
+  <ul>
+    <li><b>The problem.</b> Behaviour cases such as reactivity or aggression usually need more sessions and a more qualified trainer than puppy basics.</li>
+    <li><b>The format.</b> In-home sessions often include a travel fee; group classes cost less per hour; board-and-train is priced per program.</li>
+    <li><b>Credentials.</b> Behaviour consultants and veterinary behaviourists usually charge more per session.</li>
+    <li><b>Packages.</b> Most trainers discount a block of sessions.</li>
+  </ul>
+  <p class="small muted">We show each trainer's cheapest all-in price of each type. Prices not re-checked in 12 months are left out.</p>
+
+  <AskBox />
+
+  <p>
+    <a href={`/${metro.slug}/dog-trainers`}>Compare all {metro.name} trainers</a> ·
+    <a href={`/${metro.slug}/board-and-train`}>Board-and-train in {metro.name}</a> ·
+    <a href="/dog-training-cost">Dog training costs across the US</a>
+  </p>
+</Base>

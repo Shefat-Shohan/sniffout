@@ -2,17 +2,17 @@
 
 Matches US dog owners with professional trainers by the dog's problem. **Build Plan v0.1 (`Tab 1.md`) is the source of truth.** The Product Spec fills in detail the plan leaves out.
 
-This repository holds the lean test metro, due **8 Jan 2027**: one metro page, 3 problem pages, trainer profiles, the intake form, and matching done by hand.
+This repository holds the whole directory: metro, problem, format and cost pages, guides, profiles, the intake with the AI search option, the matching engine and ops panel, the claim flow and trainer portal, outcome reviews and monthly check-ins, Pro billing, multi-metro support, and pipeline steps 1–8 with scheduled jobs and backups. PostHog and the Meta Pixel are left out on purpose.
 
 ## Layout
 
 | Folder | What | Runs on |
 | --- | --- | --- |
-| `site/` | Astro static site: home, intake, metro hub, metro × problem pages, profiles, For trainers, About | Cloudflare Pages |
-| `functions/` | `POST /api/intake`: validates, assigns the severity level, stores the intake | Cloudflare Pages Functions |
-| `pipeline/` | Steps 1–2: Outscraper CSV import and dedupe (Python standard library only) | Ops laptop or GitHub Actions |
-| `supabase/` | `migrations/0001_init.sql` (schema, row-level security, audit log); `seed.sql` (FAKE staging data) | Supabase |
-| `scripts/` | `make-sample.mjs` (sample data generator), `mock-supabase.mjs` (local test server) | Node |
+| `site/` | Astro static site. Owner pages: home, `/match`, metro hubs, metro × problem and metro × format pages, metro and national cost pages, guides and credential explainers, profiles. App pages: `/portal` (trainers), `/claim`, `/review`, `/trainer-request`, `/checkin-done`, `/ops` | Cloudflare Pages |
+| `functions/` | `/api/intake`, `/api/intake-start`, `/api/parse-intake` (AI search), `/api/claim`, `/api/checkin`, `/api/review`, `/api/trainer-request`, `/api/billing/{checkout,portal,webhook}`, `/api/ops/*` (matching engine, queues, moderation, stats) | Cloudflare Pages Functions |
+| `pipeline/` | Steps 1–8: import and dedupe, classify, crawl, extract (LLM), accept, publish, refresh; `jobs/` sends check-ins, review requests and the daily ops report. See `pipeline/README.md` | GitHub Actions or an ops laptop |
+| `supabase/` | `migrations/0001_init.sql`, `0002_portal_ops_billing_pipeline.sql`; `seed.sql` (FAKE staging data) | Supabase |
+| `scripts/` | `make-sample.mjs` (sample data: Austin and Denver), `mock-supabase.mjs` (local test server) | Node |
 
 ## Run it locally
 
@@ -31,18 +31,22 @@ To test the intake end to end without Supabase, run `node scripts/mock-supabase.
 
 ## Set up the real services
 
-1. **Supabase.** Create two projects, production and staging. Run `supabase/migrations/0001_init.sql` in each. Load `seed.sql` into **staging only**. Insert the test metro into `metros` in production, and load the US Census ZIP centroids into `zip_centroids`.
-2. **Cloudflare Pages.** Connect the repo and set:
-   - root directory: repo root
-   - build command: `npm run build`
-   - output directory: `site/dist`
-   - build variables: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SITE_ENV=production`, `SITE_URL`
-   - function secrets: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, plus optionally `RESEND_API_KEY`, `OPS_EMAIL` and `MAIL_FROM` for ops alerts
+1. **Supabase.** Create two projects, production and staging.
+   - Run both migrations in order in each. Load `seed.sql` into **staging only**.
+   - In production, insert each metro into `metros` with `launch_status` `test` or `live` (pages are built only for those), and load the US Census ZIP centroids into `zip_centroids`.
+   - Auth: enable email magic links; set the site URL and add `/portal`, `/claim` and `/ops` as redirect URLs.
+   - Ops access: after an ops person signs in once, run `insert into ops_users (user_id, name) select id, '<name>' from auth.users where email = '<their email>';`
+   - Storage buckets `trainer-photos` (public) and `credential-proofs` (private) are created by migration 0002.
+2. **Stripe.** Create one product, "Pro", with three recurring prices: $39 a month, $390 a year, and $29 a month (founding, first 50 per metro). Add a webhook to `https://<site>/api/billing/webhook` for `checkout.session.completed` and `customer.subscription.created/updated/deleted`. Turn on the customer portal.
+3. **Cloudflare Pages.** Connect the repo and set:
+   - root directory: repo root; build command: `npm run build`; output directory: `site/dist`
+   - build variables: `PUBLIC_SUPABASE_URL`, `PUBLIC_SUPABASE_ANON_KEY`, `SITE_ENV=production`, `SITE_URL`
+   - function secrets: everything under "Pages Functions" in `.env.example`
 
-   Add a rate-limiting rule on `/api/*`, and create a deploy hook.
-3. **GitHub secrets** for `daily.yml`: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `CF_PAGES_DEPLOY_HOOK`. Running that workflow by hand is the ops "publish now" button.
+   Add a rate-limiting rule on `/api/*` (the AI search spends OpenAI credit), and create a deploy hook.
+4. **GitHub secrets** for the workflows (`daily.yml`, `pipeline.yml`, `jobs.yml`, `backup.yml`): see the last section of `.env.example`, plus `CF_PAGES_DEPLOY_HOOK`. Running `daily.yml` by hand is the ops "publish now" button.
 
-## Pipeline (before the 12 Feb gate)
+## Pipeline
 
 ```powershell
 cd pipeline
@@ -51,7 +55,7 @@ python import_places.py --metro austin-tx exports\*.csv             # dry run: w
 python import_places.py --metro austin-tx exports\*.csv --push      # upsert into raw_places, linking duplicates
 ```
 
-After that, ops builds and verifies the profiles by hand in Supabase Studio. Steps 3–8 (classify, crawl, extract with an LLM, the verification queue, publish, refresh) are automated only after a go at the gate.
+Steps 3–8 and the scheduled jobs are described in `pipeline/README.md`; `pipeline.yml` runs any step from the Actions tab.
 
 Before editing as ops, set the method and the person once per Studio SQL session so the audit log records them: `select set_config('app.verify_method','call',false), set_config('app.who','ops:<name>',false);`
 
@@ -67,10 +71,9 @@ All are in `site/src/lib/config.ts` unless noted. Each is marked `DECISION:`.
 - **Severity rules and safety wording** in `functions/_lib/severity.ts` are a **draft** for the behaviour advisor to review before 8 Jan.
 - **Privacy policy and terms** are placeholder drafts and must be replaced with the US lawyer's text before the first real intake.
 
-## Not built yet, as the plan schedules
+## Not built, or needs checking before launch
 
-- **After the early read (29 Jan):** claim flow, trainer dashboard, and the AI search box.
-- **For 5 metros:** metro × format and cost pages, the custom ops panel, and pipeline steps 3–8.
-- **For the Pro plan:** Stripe checkout and outcome-review emails.
-- **Needed before ads start on 5–8 Jan:** PostHog funnel events and the Meta Pixel with the Conversions API. Without them, the gate can't measure cost per client won. They need the account IDs.
-- **Also still to add:** Sentry, UptimeRobot and the nightly backup to R2.
+- **Left out by request:** PostHog funnel events and the Meta Pixel with the Conversions API. Without them, the gate can't measure cost per client won from ads; the ops Stats tab covers intakes, replies and clients won.
+- **Never run against the real services:** the migrations, Supabase Auth, Stripe, Resend, OpenAI and R2. Everything was tested locally, against fakes.
+- **Expert review:** the guides and credential explainers are drafts (`reviewed: false`, so `noindex`). Facts to confirm are listed in the build notes.
+- **Also still to add:** Sentry and UptimeRobot.

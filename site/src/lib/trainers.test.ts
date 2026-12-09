@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bestTier, browseOrder, freshAvailability, isPriceStale, median, outcomesByProblem, pageStats, sessionPrice, type Trainer } from "./trainers.ts";
+import { bestTier, browseOrder, costTable, freshAvailability, isPriceStale, median, outcomesByProblem, pageStats, sessionPrice, type Trainer } from "./trainers.ts";
 
 const now = new Date("2027-01-20T12:00:00Z");
 const daysAgo = (n: number) => new Date(now.getTime() - n * 86_400_000).toISOString();
@@ -10,7 +10,7 @@ const make = (over: Partial<Trainer> = {}): Trainer => ({
   instagram: null, base_area: null, address: null, lat: null, lng: null, is_home_business: true, service_radius_miles: null,
   years_in_business: null, training_main_job: null, franchise_tag: null, google_url: null, liability_insurance: null,
   claim_status: "unclaimed", formats: [], specialties: [], methods: null, credentials: [], prices: [], availability: null,
-  scorecard: null, reviews: [], ...over,
+  scorecard: null, reviews: [], is_featured: false, bio: null, photos: [], ...over,
 });
 
 test("openings older than 45 days are hidden", () => {
@@ -60,4 +60,19 @@ test("browse order: accepting, waitlist, unknown, full", () => {
   const av = (status: "accepting" | "waitlist" | "full") => ({ status, next_opening: null, checked_in_at: daysAgo(1) });
   const list = [make({ business_name: "Full", availability: av("full") }), make({ business_name: "Unknown" }), make({ business_name: "Wait", availability: av("waitlist") }), make({ business_name: "Open", availability: av("accepting") })];
   assert.deepEqual(list.sort((a, b) => browseOrder(a, b, now)).map((t) => t.business_name), ["Open", "Wait", "Unknown", "Full"]);
+});
+
+test("cost table: cheapest fresh all-in price per trainer, grouped by type", () => {
+  const p = (item: any, cents: number, extra: object = {}) => ({ item, label: null, amount_cents: cents, all_in: true, source: "ops", verified_at: "2027-01-01", ...extra });
+  const t = costTable([
+    make({ prices: [p("session", 10000), p("session", 12000), p("package", 50000, { sessions: 5 }), p("consult", 0)] }),
+    make({ prices: [p("session", 20000), p("board_and_train", 300000, { program_weeks: 2 }), p("consult", 5000)] }),
+    make({ prices: [p("session", 5000, { verified_at: "2025-01-01" })] }), // stale: ignored
+  ], now);
+  const row = (k: string) => t.rows.find((r) => r.key === k)!;
+  assert.deepEqual([row("session").count, row("session").min, row("session").max, row("session").median], [2, 10000, 20000, 15000]);
+  assert.equal(row("package").median, 10000);
+  assert.equal(row("bt2").count, 1);
+  assert.equal(t.pricedTrainers, 2);
+  assert.equal(t.freeConsultPct, 50);
 });

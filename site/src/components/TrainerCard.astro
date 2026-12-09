@@ -8,9 +8,11 @@ interface Props {
   trainer: Trainer;
   /** Problem this page is about: its specialty is listed first and its outcomes are shown. */
   problem?: string;
+  /** Rendered inside the Featured strip (adds the accent border). */
+  featured?: boolean;
 }
 
-const { trainer: t, problem } = Astro.props;
+const { trainer: t, problem, featured = false } = Astro.props;
 const price = sessionPrice(t);
 const stale = price ? isPriceStale(price) : false;
 const avail = freshAvailability(t);
@@ -20,7 +22,7 @@ const specs = [...t.specialties].sort((a, b) => Number(b.problem_code === proble
 const statusLabel = { accepting: "Accepting new clients", waitlist: "Waitlist", full: "Full" } as const;
 ---
 <article
-  class="card trainer-card"
+  class:list={["card", { featured, "trainer-card": !featured }]}
   data-formats={t.formats.map((f) => f.format).join(" ")}
   data-problems={t.specialties.map((s) => s.problem_code).join(" ")}
   data-tier={tier ?? ""}

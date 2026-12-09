@@ -1,11 +1,13 @@
 ---
 import Base from "../layouts/Base.astro";
+import AskBox from "../components/AskBox.astro";
 import { PROBLEMS, PROBLEM_PAGES, SITE_NAME, TEST_METRO } from "../lib/config.ts";
-import { getMetroTrainers } from "../lib/data.ts";
+import { getMetroTrainers, getMetros } from "../lib/data.ts";
 import { pageStats } from "../lib/trainers.ts";
 import { money } from "../lib/format.ts";
 
 const trainers = await getMetroTrainers(TEST_METRO.slug);
+const metros = await getMetros();
 const stats = pageStats(trainers);
 const metroName = `${TEST_METRO.name}, ${TEST_METRO.state}`;
 ---
@@ -23,6 +25,8 @@ const metroName = `${TEST_METRO.name}, ${TEST_METRO.state}`;
     <a class="btn" href="/match">Find my 3 trainers</a>
     <p class="small muted" style="margin-top:10px">About 2 minutes. Free for owners. Now in {metroName}.</p>
   </section>
+
+  <AskBox />
 
   <h2>Start with the problem</h2>
   <div class="problem-grid">
@@ -50,4 +54,12 @@ const metroName = `${TEST_METRO.name}, ${TEST_METRO.state}`;
     <div class="card"><h3>Reviews about training only</h3><p>What the problem was, how many sessions, and how much it improved. No pet-sitting reviews mixed in.</p></div>
     <div class="card"><h3>No middleman fee</h3><p>You pay the trainer directly. We never take a cut from you or from them.</p></div>
   </div>
+
+  {metros.length > 1 && (
+    <>
+      <h2>Other metros</h2>
+      <p>{metros.filter((m) => m.slug !== TEST_METRO.slug).map((m, i) => <>{i > 0 && " · "}<a href={`/${m.slug}/dog-trainers`}>{m.name}, {m.state}</a></>)}</p>
+    </>
+  )}
+  <p><a href="/dog-training-cost">What dog training costs</a> · <a href="/guides">Guides and credential explainers</a></p>
 </Base>

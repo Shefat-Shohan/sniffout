@@ -70,6 +70,10 @@ export interface Trainer {
   availability: Availability | null;
   scorecard: Record<string, { value: string; status: "self_reported" | "verified" }> | null;
   reviews: Review[];
+  /** Pro plan: a labelled "Featured" place on browse pages only. Never used in matching. */
+  is_featured: boolean;
+  bio: string | null;
+  photos: string[];
 }
 
 const DAY = 86_400_000;
@@ -195,4 +199,56 @@ export function browseOrder(a: Trainer, b: Trainer, now = new Date()): number {
     b.reviews.length - a.reviews.length ||
     a.business_name.replace(/^\[Sample\]\s*/, "").localeCompare(b.business_name.replace(/^\[Sample\]\s*/, ""))
   );
+}
+
+export interface CostRow {
+  key: string;
+  label: string;
+  count: number; // trainers with a verified, fresh price of this kind
+  median: number;
+  min: number;
+  max: number;
+  unit: string;
+}
+
+/** Verified prices by type for cost pages: private, package (per session), group, board-and-train by length. */
+export function costTable(trainers: Trainer[], now = new Date()): { rows: CostRow[]; pricedTrainers: number; latest: string | null; freeConsultPct: number | null } {
+  const fresh = (t: Trainer) => t.prices.filter((p) => p.all_in && p.verified_at && !isPriceStale(p, now));
+  const groups = new Map<string, { label: string; unit: string; values: number[] }>();
+  const add = (key: string, label: string, unit: string, cents: number) => {
+    const g = groups.get(key) ?? { label, unit, values: [] };
+    g.values.push(cents);
+    groups.set(key, g);
+  };
+  for (const t of trainers) {
+    const ps = fresh(t);
+    const cheapest = (item: string, f: (p: Price) => number = (p) => p.amount_cents, filter: (p: Price) => boolean = () => true) => {
+      const v = ps.filter((p) => p.item === item && filter(p)).map(f);
+      return v.length ? Math.min(...v) : null;
+    };
+    const s = cheapest("session");
+    if (s !== null) add("session", "Private session", "a session", s);
+    const pk = cheapest("package", (p) => Math.round(p.amount_cents / (p.sessions || 1) / 100) * 100, (p) => !!p.sessions);
+    if (pk !== null) add("package", "Package, per session", "a session", pk);
+    const g = cheapest("group_course");
+    if (g !== null) add("group", "Group course", "a course", g);
+    for (const weeks of [1, 2, 3, 4]) {
+      const bt = cheapest("board_and_train", undefined, (p) => p.program_weeks === weeks);
+      if (bt !== null) add(`bt${weeks}`, `Board-and-train, ${weeks} ${weeks === 1 ? "week" : "weeks"}`, "a program", bt);
+    }
+  }
+  const order = ["session", "package", "group", "bt1", "bt2", "bt3", "bt4"];
+  const rows = [...groups.entries()]
+    .map(([key, g]) => ({ key, label: g.label, unit: g.unit, count: g.values.length, median: median(g.values)!, min: Math.min(...g.values), max: Math.max(...g.values) }))
+    .sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
+  const priced = trainers.filter((t) => fresh(t).length > 0);
+  const dates = trainers.flatMap((t) => fresh(t).map((p) => p.verified_at!)).sort();
+  const withConsult = trainers.filter((t) => fresh(t).some((p) => p.item === "consult"));
+  const freeConsult = withConsult.filter((t) => fresh(t).some((p) => p.item === "consult" && p.amount_cents === 0));
+  return {
+    rows,
+    pricedTrainers: priced.length,
+    latest: dates.at(-1) ?? null,
+    freeConsultPct: withConsult.length ? Math.round((100 * freeConsult.length) / withConsult.length) : null,
+  };
 }

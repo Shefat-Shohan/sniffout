@@ -64,9 +64,12 @@ const ld = {
     {t.claim_status !== "claimed" && <span class="chip warn">Not yet claimed by the trainer</span>}
   </div>
 
+  {t.photos.length > 0 && <div class="photos">{t.photos.slice(0, 6).map((u) => <img src={u} alt={`Photo from ${t.business_name}`} loading="lazy" width="180" height="135" />)}</div>}
+
   <div class="profile-grid" style="margin-top:20px">
     <div>
-      <h2 style="margin-top:0">Works with</h2>
+      {t.bio && <><h2 style="margin-top:0">About</h2><p style="white-space:pre-line">{t.bio}</p><p class="small muted">Written by the trainer.</p></>}
+      <h2 style={t.bio ? undefined : "margin-top:0"}>Works with</h2>
       <div>{t.specialties.map((s) => <span class="chip">{problemLabel(s.problem_code)}</span>)}</div>
 
       <h2>Prices</h2>
@@ -165,7 +168,11 @@ const ld = {
           {t.liability_insurance && <>Liability insurance (self-declared)<br /></>}
         </p>
       </div>
-      <p class="small muted" style="margin-top:14px">Is this your business? <a href="/for-trainers">Claim or correct this profile</a>.</p>
+      <p class="small muted" style="margin-top:14px">
+        {t.claim_status !== "claimed" && <>Is this your business? <a href={`/claim?trainer=${t.slug}`}>Claim this profile</a> (free).<br /></>}
+        <a href={`/trainer-request?trainer=${t.slug}`}>Report a mistake or ask for removal</a>
+        <br /><a href={`/review?trainer=${t.slug}`}>Trained with {t.business_name}? Review them</a>
+      </p>
     </aside>
   </div>
 </Base>

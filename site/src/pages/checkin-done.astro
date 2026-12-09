@@ -1,0 +1,21 @@
+---
+import Base from "../layouts/Base.astro";
+---
+<Base title="Openings updated" description="Thanks for checking in." noindex canonicalPath="/checkin-done">
+  <div style="margin-top:32px" id="msg"></div>
+  <p><a href="/portal">Open your trainer portal</a></p>
+</Base>
+<script>
+  const p = new URLSearchParams(location.search);
+  const label: Record<string, string> = { accepting: "accepting new clients", waitlist: "on a waitlist", full: "full" };
+  const msgs: Record<string, string> = {
+    ok: `Thanks! Owners now see you as ${label[p.get("s") ?? ""] ?? "updated"}. We'll ask again next month.`,
+    expired: "This check-in link has expired. Sign in to the portal to update your openings.",
+    invalid: "This check-in link isn't valid. Sign in to the portal to update your openings.",
+    error: "Something went wrong saving your check-in. Please try again, or update it in the portal.",
+  };
+  const el = document.getElementById("msg")!;
+  const r = p.get("r") ?? "invalid";
+  el.className = r === "ok" ? "notice info" : "notice";
+  el.textContent = msgs[r] ?? msgs.invalid;
+</script>

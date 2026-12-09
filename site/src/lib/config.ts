@@ -16,6 +16,12 @@ export interface Metro {
 
 export const METROS: Metro[] = [
   { slug: "austin-tx", name: "Austin", state: "TX", lat: 30.2672, lng: -97.7431, radiusMiles: 40 },
+  // Candidates for the 5-metro launch (the Rover teardown's sample metros). Which launch is a decision;
+  // pages are built only for metros the database marks as test or live.
+  { slug: "denver-co", name: "Denver", state: "CO", lat: 39.7392, lng: -104.9903, radiusMiles: 35 },
+  { slug: "phoenix-az", name: "Phoenix", state: "AZ", lat: 33.4484, lng: -112.074, radiusMiles: 45 },
+  { slug: "charlotte-nc", name: "Charlotte", state: "NC", lat: 35.2271, lng: -80.8431, radiusMiles: 35 },
+  { slug: "tampa-fl", name: "Tampa", state: "FL", lat: 27.9506, lng: -82.4572, radiusMiles: 35 },
 ];
 
 export const TEST_METRO = METROS[0];
@@ -74,6 +80,32 @@ export const PROBLEM_PAGES: ProblemPage[] = [
     noun: "Separation Anxiety Trainers",
     short: "dogs who struggle when left alone",
     intro: "Trainers who work with dogs that panic, howl or destroy things when left alone.",
+  },
+];
+
+// Metro x format pages (build plan: "e.g. board-and-train in Austin"). Publish at 5+ programs.
+export interface FormatPage {
+  slug: string;
+  format: "in_home" | "facility" | "virtual" | "board_and_train" | "group";
+  noun: string;
+  titleSuffix: string;
+  intro: string;
+}
+
+export const FORMAT_PAGES: FormatPage[] = [
+  {
+    slug: "board-and-train",
+    format: "board_and_train",
+    noun: "Board-and-Train Programs",
+    titleSuffix: "Prices and Safety Checks",
+    intro: "Programs where your dog lives with the trainer for a few weeks. Compare program lengths, all-in prices and each program's safety scorecard.",
+  },
+  {
+    slug: "in-home-dog-training",
+    format: "in_home",
+    noun: "In-Home Dog Trainers",
+    titleSuffix: "Prices and Openings",
+    intro: "Trainers who come to your home, where most everyday problems happen. Each one lists how far they travel and any travel fee in the all-in price.",
   },
 ];
 

@@ -19,6 +19,15 @@ const place = `${TEST_METRO.name}, ${TEST_METRO.state}`;
   <div class="intake">
     <h1 style="margin-top:24px">Let's find the right trainer</h1>
     <p class="muted">10 quick questions. Your contact details come last, and we share your answers only with the 3 trainers we match you with.</p>
+    <section id="ask-step" hidden>
+      <label class="field"><span>Describe your dog and the problem in your own words</span>
+        <textarea id="ask-text" rows="4" maxlength="600" placeholder="e.g. My 2-year-old rescue lunges at other dogs on walks. Budget around $150, we're in 78704."></textarea></label>
+      <p class="small muted">We'll fill in the questions for you to check. Please don't include names, emails or phone numbers.</p>
+      <p class="error" id="ask-error" role="alert" hidden></p>
+      <div class="step-nav"><button type="button" class="linkbtn" id="ask-skip">Answer the questions instead</button><button type="button" class="btn" id="ask-go">Next</button></div>
+    </section>
+    <p class="notice info" id="understood" hidden></p>
+
     <div class="progress" aria-hidden="true"><div id="bar"></div></div>
 
     <form id="intake" novalidate>
@@ -189,6 +198,20 @@ const place = `${TEST_METRO.name}, ${TEST_METRO.state}`;
   const params = new URLSearchParams(location.search);
   let i = 0;
 
+  // AI search test (build plan: 50/50 for 2 weeks; ship only if completion improves).
+  // Owners arriving from an "Ask about your dog" box always get the AI step, prefilled with their words.
+  const asked = params.get("ask") || "";
+  let variant = sessionStorage.getItem("intake_variant");
+  if (asked) variant = "ai";
+  if (variant !== "ai" && variant !== "plain") variant = Math.random() < 0.5 ? "ai" : "plain";
+  sessionStorage.setItem("intake_variant", variant);
+  let started = false;
+  const markStarted = () => {
+    if (started) return;
+    started = true;
+    navigator.sendBeacon?.("/api/intake-start", new Blob([JSON.stringify({ variant })], { type: "application/json" }));
+  };
+
   // Prefill from links like /match?problem=leash_reactivity
   const pre = params.get("problem");
   if (pre) {
@@ -289,6 +312,7 @@ const place = `${TEST_METRO.name}, ${TEST_METRO.state}`;
       requested_trainer: params.get("trainer") || null,
       utm: Object.fromEntries([...params].filter(([k]) => k.startsWith("utm_") || k === "fbclid" || k === "gclid")),
       referrer: document.referrer || null,
+      variant,
     };
     try {
       const res = await fetch("/api/intake", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -313,5 +337,63 @@ const place = `${TEST_METRO.name}, ${TEST_METRO.state}`;
     }
   }
 
-  show(0);
+  // ---- AI step: free text -> structured answers the owner then checks.
+  const askStep = document.getElementById("ask-step");
+  const askText = document.getElementById("ask-text");
+  const progress = document.querySelector(".progress");
+  function setAnswers(a) {
+    const tick = (name, v) => { const el = form.querySelector(`input[name="${name}"][value="${CSS.escape(String(v))}"]`); if (el) el.checked = true; };
+    for (const p of a.problems || []) tick("problems", p);
+    for (const h of a.household || []) tick("household", h);
+    for (const k of ["bite", "onset", "age", "weight", "format", "method", "budget", "timing"]) if (a[k]) tick(k, a[k]);
+    if (a.breed) form.elements.breed.value = a.breed;
+    if (a.zip) form.elements.zip.value = a.zip;
+  }
+  function startForm(n = 0) {
+    askStep.hidden = true;
+    form.hidden = false;
+    progress.hidden = false;
+    show(n);
+  }
+  async function runAsk() {
+    const text = askText.value.trim();
+    const askError = document.getElementById("ask-error");
+    if (text.length < 8) { askError.textContent = "Tell us a little more, or answer the questions instead."; askError.hidden = false; return; }
+    markStarted();
+    const go = document.getElementById("ask-go");
+    go.disabled = true;
+    go.textContent = "Reading…";
+    try {
+      const res = await fetch("/api/parse-intake", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) });
+      const d = await res.json();
+      if (d.fallback) return startForm(0);
+      setAnswers(d.answers || {});
+      if (d.answer_line) {
+        const u = document.getElementById("understood");
+        u.textContent = `Here's what we understood: ${d.answer_line} Please check each answer.`;
+        u.hidden = false;
+      }
+      // Owners step through the prefilled answers from the bite question on, so the answer that
+      // routes serious cases is always confirmed by a person, never only by the model.
+      startForm(check(1) ? 0 : 1);
+    } catch {
+      startForm(0);
+    }
+  }
+  document.getElementById("ask-go").addEventListener("click", runAsk);
+  document.getElementById("ask-skip").addEventListener("click", () => { markStarted(); startForm(0); });
+  form.addEventListener("change", markStarted, { once: true });
+
+  if (variant === "ai") {
+    form.hidden = true;
+    progress.hidden = true;
+    askStep.hidden = false;
+    if (asked) {
+      askText.value = asked.slice(0, 600);
+      history.replaceState(null, "", location.pathname + location.search.replace(/([?&])ask=[^&]*&?/, "$1").replace(/[?&]$/, ""));
+      runAsk();
+    }
+  } else {
+    show(0);
+  }
 </script>

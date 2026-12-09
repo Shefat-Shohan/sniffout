@@ -1,0 +1,47 @@
+---
+import { getCollection, render } from "astro:content";
+import Base from "../../layouts/Base.astro";
+import AskBox from "../../components/AskBox.astro";
+import { PROBLEM_PAGES, FORMAT_PAGES, TEST_METRO, problemLabel } from "../../lib/config.ts";
+import { dateLabel } from "../../lib/format.ts";
+
+export async function getStaticPaths() {
+  return (await getCollection("guides")).map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
+}
+
+const { entry } = Astro.props;
+const { Content } = await render(entry);
+const d = entry.data;
+const path = `/guides/${entry.id}`;
+const related = PROBLEM_PAGES.find((p) => p.problem === d.problem) ?? FORMAT_PAGES.find((p) => p.format === d.format);
+const article = {
+  "@context": "https://schema.org",
+  "@type": "Article",
+  headline: d.title,
+  description: d.description,
+  dateModified: d.updated.toISOString().slice(0, 10),
+};
+---
+<Base
+  title={d.title}
+  description={d.description}
+  noindex={!d.reviewed}
+  canonicalPath={path}
+  crumbs={[{ name: "Home", href: "/" }, { name: "Guides", href: "/guides" }, { name: d.title, href: path }]}
+  jsonLd={[article]}
+>
+  <article class="prose">
+    <h1 style="margin-top:20px">{d.title}</h1>
+    <p class="lede"><b>In short:</b> {d.short}</p>
+    <p class="small muted">Updated {dateLabel(d.updated.toISOString())}{d.reviewed ? " · Reviewed by a certified behaviour professional" : " · Awaiting expert review"}</p>
+    <Content />
+  </article>
+  <AskBox />
+  {related && (
+    <p>
+      Find help near you: <a href={`/${TEST_METRO.slug}/${related.slug}`}>{related.noun} in {TEST_METRO.name}</a>
+      {d.problem && <> · <a href={`/match?problem=${d.problem}`}>Get 3 matches for {problemLabel(d.problem).toLowerCase()}</a></>}
+    </p>
+  )}
+  <p class="small muted">This guide is general information, not a diagnosis. If your dog's behaviour changed suddenly, see your vet first: pain and illness often cause it.</p>
+</Base>

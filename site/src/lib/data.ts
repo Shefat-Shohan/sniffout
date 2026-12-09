@@ -1,17 +1,18 @@
 // Build-time data loading. Reads published trainers from Supabase (anon key, row-level security)
 // when SUPABASE_URL is set; otherwise falls back to the generated sample data for development.
 import type { Trainer } from "./trainers.ts";
+import { METROS, type Metro } from "./config.ts";
 
 const env = import.meta.env;
-const SUPABASE_URL: string | undefined = env.SUPABASE_URL || process.env.SUPABASE_URL;
-const SUPABASE_ANON_KEY: string | undefined = env.SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY;
+const SUPABASE_URL: string | undefined = env.SUPABASE_URL || process.env.SUPABASE_URL || env.PUBLIC_SUPABASE_URL || process.env.PUBLIC_SUPABASE_URL;
+const SUPABASE_ANON_KEY: string | undefined = env.SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || env.PUBLIC_SUPABASE_ANON_KEY || process.env.PUBLIC_SUPABASE_ANON_KEY;
 const SITE_ENV: string = env.SITE_ENV || process.env.SITE_ENV || "development";
 
 // Explicit columns: the anon role cannot read `address` (see migration), so `*` would fail.
 const SELECT = [
   "id,slug,business_name,trainer_names,website,phone,email,instagram,base_area,is_home_business",
   "service_radius_miles,years_in_business,training_main_job,franchise_tag,google_url,liability_insurance,claim_status",
-  "lat,lng,public_address",
+  "lat,lng,public_address,is_featured,bio,photos",
   "metros(slug)",
   "trainer_formats(format,verified_at)",
   "trainer_specialties(problem_code,source,evidence_quote)",
@@ -61,6 +62,9 @@ function normalise(r: any): Trainer {
     availability: one(r.availability),
     scorecard: scorecard?.items ?? null,
     reviews: (r.reviews ?? []).filter((x: { status?: string }) => !x.status || x.status === "published"),
+    is_featured: !!r.is_featured,
+    bio: r.bio ?? null,
+    photos: r.photos ?? [],
   };
 }
 
@@ -77,7 +81,7 @@ async function fromSample(): Promise<Trainer[]> {
   }
   const sample = (await import("../data/sample.json")).default;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return sample.trainers.map((t: any) => normalise({ ...t, public_address: t.is_home_business ? null : `${t.base_area}, TX` }));
+  return sample.trainers.map((t: any) => normalise({ ...t, public_address: t.is_home_business ? null : t.base_area }));
 }
 
 let cache: Promise<Trainer[]> | null = null;
@@ -93,3 +97,30 @@ export async function getMetroTrainers(metroSlug: string): Promise<Trainer[]> {
 }
 
 export const usingSampleData = !(SUPABASE_URL && SUPABASE_ANON_KEY);
+
+export interface LiveMetro extends Metro {
+  launch_status: string;
+}
+
+let metroCache: Promise<LiveMetro[]> | null = null;
+
+/** Metros with pages: those the database marks as test or live (sample: the sample metros). */
+export function getMetros(): Promise<LiveMetro[]> {
+  metroCache ??= (async () => {
+    let rows: { slug: string; name: string; state: string; lat: number; lng: number; radius_miles: number; launch_status: string }[];
+    if (SUPABASE_URL && SUPABASE_ANON_KEY) {
+      const res = await fetch(`${SUPABASE_URL.replace(/\/$/, "")}/rest/v1/metros?select=slug,name,state,radius_miles,launch_status,lat,lng&order=name`, {
+        headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
+      });
+      if (!res.ok) throw new Error(`Supabase metros fetch failed: ${res.status}`);
+      rows = await res.json();
+    } else {
+      rows = (await import("../data/sample.json")).default.metros;
+    }
+    return rows.map((m) => {
+      const known = METROS.find((x) => x.slug === m.slug);
+      return { slug: m.slug, name: m.name, state: m.state, lat: m.lat ?? known?.lat ?? 0, lng: m.lng ?? known?.lng ?? 0, radiusMiles: m.radius_miles ?? known?.radiusMiles ?? 40, launch_status: m.launch_status };
+    });
+  })();
+  return metroCache;
+}

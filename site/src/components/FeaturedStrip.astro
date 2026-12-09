@@ -1,0 +1,26 @@
+---
+// Paid placement appears only on browse pages, always labelled "Featured" (build plan, matching rules).
+// It never affects matching or the order of the main list below.
+import TrainerCard from "./TrainerCard.astro";
+import type { Trainer } from "../lib/trainers.ts";
+
+interface Props {
+  trainers: Trainer[];
+  problem?: string;
+}
+const { trainers, problem } = Astro.props;
+const featured = trainers.filter((t) => t.is_featured).slice(0, 3);
+---
+{featured.length > 0 && (
+  <section aria-label="Featured trainers" style="margin-bottom:24px">
+    <div class="cards">
+      {featured.map((t) => (
+        <div>
+          <span class="featured-label">Featured</span>
+          <TrainerCard trainer={t} problem={problem} featured />
+        </div>
+      ))}
+    </div>
+    <p class="small muted">Featured trainers pay for this placement. It doesn't change who we match you with.</p>
+  </section>
+)}

@@ -1,0 +1,22 @@
+---
+import { getCollection } from "astro:content";
+import Base from "../../layouts/Base.astro";
+
+const guides = (await getCollection("guides")).sort((a, b) => a.data.title.localeCompare(b.data.title));
+const credentials = (await getCollection("credentials")).sort((a, b) => a.data.tier.localeCompare(b.data.tier) || a.data.title.localeCompare(b.data.title));
+const anyReviewed = guides.some((g) => g.data.reviewed) || credentials.some((c) => c.data.reviewed);
+---
+<Base
+  title="Dog Training Guides and Credential Explainers"
+  description="Plain-English guides to common dog behaviour problems, and what each dog trainer certification actually means."
+  noindex={!anyReviewed}
+  canonicalPath="/guides"
+  crumbs={[{ name: "Home", href: "/" }, { name: "Guides", href: "/guides" }]}
+>
+  <h1 style="margin-top:20px">Guides</h1>
+  <h2>Problems</h2>
+  <ul>{guides.map((g) => <li><a href={`/guides/${g.id}`}>{g.data.title}</a><br /><span class="small muted">{g.data.short}</span></li>)}</ul>
+  <h2>What trainer credentials mean</h2>
+  <p class="muted">Anyone can call themselves a dog trainer. These explain what each certification involves, so you can compare.</p>
+  <ul>{credentials.map((c) => <li><a href={`/credentials/${c.id}`}>{c.data.title}</a><br /><span class="small muted">{c.data.short}</span></li>)}</ul>
+</Base>

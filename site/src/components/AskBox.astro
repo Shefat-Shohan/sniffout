@@ -1,0 +1,14 @@
+---
+// "Ask about your dog" box (generative search v0): the owner's own words fill in the intake.
+// Results are never indexed; the static pages stay the search-engine surface.
+interface Props {
+  placeholder?: string;
+}
+const { placeholder = "e.g. My 2-year-old rescue lunges at other dogs on walks. Budget around $150, we're in 78704." } = Astro.props;
+---
+<form class="ask-box" action="/match" method="get" data-ask>
+  <label for="ask-text"><b>Ask about your dog</b> <span class="muted small">Describe the problem in your own words and we'll fill in the questions for you.</span></label>
+  <textarea id="ask-text" name="ask" rows="2" maxlength="600" placeholder={placeholder}></textarea>
+  <p class="small muted" style="margin:6px 0 10px">Please don't include names, emails or phone numbers.</p>
+  <button class="btn" type="submit">Find trainers</button>
+</form>

@@ -1,0 +1,50 @@
+# Scheduled email jobs (Resend):
+#  - daily 13:00 UTC (7-8am US Central): outcome-review requests, then the ops report
+#  - monthly on the 1st, 14:00 UTC: availability check-ins to published trainers
+# Run any of them by hand from the Actions tab. Resend's free tier sends 100 emails a day: checkins.py
+# sends at most 90 per run and resumes where it stopped, so re-run it on the 2nd if trainers are left.
+name: Email jobs
+on:
+  schedule:
+    - cron: "0 13 * * *"
+    - cron: "0 14 1 * *"
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "Job to run"
+        required: true
+        type: choice
+        options: [daily, checkins, review_requests, daily_report]
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: pipeline
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+      MAIL_FROM: ${{ secrets.MAIL_FROM }}
+      OPS_EMAIL: ${{ secrets.OPS_EMAIL }}
+      SITE_URL: ${{ secrets.SITE_URL }}
+      POSTAL_ADDRESS: ${{ secrets.POSTAL_ADDRESS }}
+      CHECKIN_SECRET: ${{ secrets.CHECKIN_SECRET }}
+      JOB: ${{ github.event_name == 'schedule' && (github.event.schedule == '0 14 1 * *' && 'checkins' || 'daily') || inputs.job }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Outcome-review requests
+        if: env.JOB == 'daily' || env.JOB == 'review_requests'
+        run: python jobs/review_requests.py --send
+      - name: Daily ops report
+        # Runs even if review requests failed, so ops hear about it.
+        if: always() && (env.JOB == 'daily' || env.JOB == 'daily_report')
+        run: python jobs/daily_report.py --send
+      - name: Monthly availability check-ins
+        if: env.JOB == 'checkins'
+        run: python jobs/checkins.py --send

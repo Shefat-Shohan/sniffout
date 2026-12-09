@@ -1,13 +1,15 @@
 ---
 import Base from "../../layouts/Base.astro";
 import TrainerCard from "../../components/TrainerCard.astro";
-import { CREDENTIAL_TIERS, FORMATS, METROS, PROBLEMS, PROBLEM_PAGES, THRESHOLDS, type Metro } from "../../lib/config.ts";
-import { getMetroTrainers } from "../../lib/data.ts";
+import AskBox from "../../components/AskBox.astro";
+import FeaturedStrip from "../../components/FeaturedStrip.astro";
+import { CREDENTIAL_TIERS, FORMATS, FORMAT_PAGES, PROBLEMS, PROBLEM_PAGES, THRESHOLDS, type Metro } from "../../lib/config.ts";
+import { getMetroTrainers, getMetros } from "../../lib/data.ts";
 import { browseOrder, pageStats } from "../../lib/trainers.ts";
 import { dateLabel, money } from "../../lib/format.ts";
 
-export function getStaticPaths() {
-  return METROS.map((metro) => ({ params: { metro: metro.slug }, props: { metro } }));
+export async function getStaticPaths() {
+  return (await getMetros()).map((metro) => ({ params: { metro: metro.slug }, props: { metro } }));
 }
 
 const { metro } = Astro.props as { metro: Metro };
@@ -37,11 +39,18 @@ const path = `/${metro.slug}/dog-trainers`;
     <div class="stat"><b>{stats.accepting}</b><span>accepting new clients</span></div>
   </div>
 
+  <AskBox />
+
   <p>
     By problem:
     {PROBLEM_PAGES.map((p, i) => <>{i > 0 && " · "}<a href={`/${metro.slug}/${p.slug}`}>{p.noun}</a></>)}
-    · <a href="/match">Get 3 matches for your dog</a>
+    <br />
+    By format:
+    {FORMAT_PAGES.map((p, i) => <>{i > 0 && " · "}<a href={`/${metro.slug}/${p.slug}`}>{p.noun}</a></>)}
+    · <a href={`/${metro.slug}/dog-training-cost`}>What training costs in {metro.name}</a>
   </p>
+
+  <FeaturedStrip trainers={trainers} />
 
   <form class="filters" id="filters" aria-label="Filter trainers">
     <label>Problem

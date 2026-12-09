@@ -4,14 +4,7 @@
 import { assessSeverity } from "../_lib/severity.ts";
 import { parseIntake, trafficSource, ValidationError } from "../_lib/intake.ts";
 
-interface Env {
-  SUPABASE_URL: string;
-  SUPABASE_SERVICE_ROLE_KEY: string;
-  METRO_SLUG?: string;
-  RESEND_API_KEY?: string;
-  OPS_EMAIL?: string;
-  MAIL_FROM?: string;
-}
+import type { Env } from "../_lib/env.ts";
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
@@ -67,6 +60,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env, waitUnti
         consent: true,
         traffic_source: trafficSource(parsed.utm, parsed.referrer),
         utm: Object.keys(parsed.utm).length ? parsed.utm : null,
+        variant: parsed.variant,
       }),
     });
 

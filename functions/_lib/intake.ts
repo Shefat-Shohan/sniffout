@@ -45,6 +45,7 @@ export interface ParsedIntake {
   utm: Record<string, string>;
   referrer: string | null;
   isBot: boolean;
+  variant: "plain" | "ai";
 }
 
 export class ValidationError extends Error {}
@@ -115,6 +116,7 @@ export function parseIntake(body: unknown): ParsedIntake {
     utm,
     referrer: str(b.referrer, 500),
     isBot: typeof b.website === "string" && b.website.trim() !== "", // honeypot field
+    variant: b.variant === "ai" ? "ai" : "plain",
   };
 }
 

@@ -1,0 +1,77 @@
+---
+import Base from "../layouts/Base.astro";
+import { FORMATS, PROBLEMS } from "../lib/config.ts";
+---
+<Base title="Review your trainer" description="Tell other owners how training went." noindex canonicalPath="/review">
+  <div class="intake" style="margin-top:24px">
+    <h1 id="title">How did training go?</h1>
+    <p class="muted" id="sub">Your review helps other owners find the right trainer. We only publish reviews about training.</p>
+    <form id="review-form" hidden>
+      <label class="field"><span>Which problem did you work on?</span>
+        <select name="problem_code" required><option value="">Choose…</option>{PROBLEMS.map((p) => <option value={p.code}>{p.label}</option>)}</select></label>
+      <label class="field"><span>How did you train?</span>
+        <select name="format"><option value="">Choose…</option>{FORMATS.map((f) => <option value={f.code}>{f.label}</option>)}</select></label>
+      <label class="field"><span>Number of sessions (or weeks for board-and-train)</span><input type="text" inputmode="numeric" name="sessions" maxlength="3" /></label>
+      <div class="field"><span>How is it now?</span>
+        <div class="options two">
+          <label class="option"><input type="radio" name="outcome" value="much_better" />Much better</label>
+          <label class="option"><input type="radio" name="outcome" value="somewhat_better" />Somewhat better</label>
+          <label class="option"><input type="radio" name="outcome" value="no_change" />No change</label>
+          <label class="option"><input type="radio" name="outcome" value="worse" />Worse</label>
+        </div></div>
+      <div class="field"><span>Would you hire this trainer again?</span>
+        <div class="options two">
+          <label class="option"><input type="radio" name="rehire" value="yes" />Yes</label>
+          <label class="option"><input type="radio" name="rehire" value="no" />No</label>
+        </div></div>
+      <div class="field"><span>Value for money (1 = poor, 5 = excellent)</span>
+        <div class="options" style="grid-template-columns:repeat(5,1fr)">{[1, 2, 3, 4, 5].map((n) => <label class="option"><input type="radio" name="value" value={n} />{n}</label>)}</div></div>
+      <label class="field"><span>Anything else other owners should know? (optional)</span><textarea name="text" rows="4" maxlength="2000"></textarea></label>
+      <input type="text" name="website" tabindex="-1" autocomplete="off" class="visually-hidden" aria-hidden="true" />
+      <p class="small muted">Please describe only your own experience, and leave out other people's names or contact details.</p>
+      <p class="error" id="err" hidden></p>
+      <button class="btn">Send review</button>
+    </form>
+  </div>
+</Base>
+<script>
+  const p = new URLSearchParams(location.search);
+  const token = p.get("t");
+  const q = token ? `t=${encodeURIComponent(token)}` : `trainer=${encodeURIComponent(p.get("trainer") ?? "")}`;
+  const form = document.getElementById("review-form") as HTMLFormElement;
+  const err = document.getElementById("err")!;
+  (async () => {
+    const res = await fetch(`/api/review?${q}`);
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      document.getElementById("sub")!.textContent = d.error ?? "This review link isn't valid.";
+      return;
+    }
+    document.getElementById("title")!.textContent = `How did training with ${d.business_name} go?`;
+    form.hidden = false;
+  })();
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = new FormData(form);
+    const rehire = f.get("rehire");
+    const body = {
+      ...(token ? { t: token } : { trainer: p.get("trainer") }),
+      problem_code: f.get("problem_code"),
+      format: f.get("format") || null,
+      sessions: f.get("sessions") ? parseInt(String(f.get("sessions")), 10) : null,
+      outcome: f.get("outcome"),
+      would_rehire: rehire === "yes" ? true : rehire === "no" ? false : null,
+      value_rating: f.get("value") ? Number(f.get("value")) : null,
+      text: f.get("text"),
+      website: f.get("website"),
+    };
+    const res = await fetch("/api/review", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      err.textContent = d.error ?? "Something went wrong.";
+      err.hidden = false;
+      return;
+    }
+    form.outerHTML = `<p class="notice info">Thank you! We'll publish your review after a quick check.</p>`;
+  });
+</script>
