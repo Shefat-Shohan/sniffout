@@ -61,6 +61,8 @@ To test the intake end to end without Supabase, run `node scripts/mock-supabase.
 
    Add a rate-limiting rule on `/api/*` (the AI search spends OpenAI credit), and create a deploy hook.
 4. **GitHub secrets** for the workflows (`daily.yml`, `pipeline.yml`, `jobs.yml`, `backup.yml`): see the last section of `.env.example`, plus `CF_PAGES_DEPLOY_HOOK`. Running `daily.yml` by hand is the ops "publish now" button.
+5. **Sentry** (free plan). Create one JavaScript project and set its DSN as `PUBLIC_SENTRY_DSN` in Cloudflare Pages. The browser gets Sentry's loader script, which downloads the SDK only when an error happens; the API functions report unexpected errors (500s) through `functions/_lib/sentry.ts` without the SDK. In the project's Client Keys > Configure, keep Performance Monitoring and Session Replay off. Reports never include query strings, request bodies, headers or IP addresses, and emails and phone numbers are masked.
+6. **UptimeRobot** (free plan). Monitor the home page, `/austin-tx/dog-trainers` and `/match` every 5 minutes, with alerts to the team inbox.
 
 ## Pipeline
 
@@ -92,4 +94,4 @@ All are in `site/src/lib/config.ts` unless noted. Each is marked `DECISION:`.
 - **Left out by request:** PostHog funnel events and the Meta Pixel with the Conversions API. Without them, the gate can't measure cost per client won from ads; the ops Stats tab covers intakes, replies and clients won.
 - **Never run against the real services:** the migrations, Supabase Auth, Stripe, Resend, OpenAI and R2. Everything was tested locally, against fakes.
 - **Expert review:** the guides and credential explainers are drafts (`reviewed: false`, so `noindex`). Facts to confirm are listed in the build notes.
-- **Also still to add:** Sentry and UptimeRobot.
+- **Pipeline errors** don't go to Sentry: GitHub emails on a failed workflow, and the daily ops report lists extraction failures.

@@ -1,6 +1,7 @@
 // POST /api/intake: stores an owner's intake for ops to match by hand (test metro).
 // Runs as a Cloudflare Pages Function. Secrets come from Cloudflare settings (or .dev.vars locally).
 // Add a Cloudflare rate-limiting rule on /api/* in the dashboard (per-visitor limit).
+import { captureInBackground, captureLater } from "../_lib/sentry.ts";
 import { assessSeverity } from "../_lib/severity.ts";
 import { parseIntake, trafficSource, ValidationError } from "../_lib/intake.ts";
 
@@ -24,7 +25,7 @@ async function supabase(env: Env, path: string, init: RequestInit = {}) {
   return text ? JSON.parse(text) : null;
 }
 
-export const onRequestPost: PagesFunction<Env> = async ({ request, env, waitUntil }) => {
+export const onRequestPost: PagesFunction<Env> = async ({ request, env, waitUntil, data }) => {
   if (Number(request.headers.get("content-length") ?? 0) > 20_000) return json({ error: "Request too large." }, 413);
   if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) return json({ error: "Intake is not configured yet." }, 503);
 
@@ -65,12 +66,11 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env, waitUnti
     });
 
     if (env.RESEND_API_KEY && env.OPS_EMAIL && env.MAIL_FROM) {
-      waitUntil(notifyOps(env, row.id, severity.level, parsed.answers.problems, parsed.answers.zip).catch((e) => console.error(e)));
+      waitUntil(notifyOps(env, row.id, severity.level, parsed.answers.problems, parsed.answers.zip).catch((e) => captureInBackground(data, e)));
     }
     return json({ ok: true, id: row.id, level: severity.level, notices: severity.notices });
   } catch (e) {
-    console.error(e);
-    return json({ error: "We couldn't save your request." }, 502);
+    return captureLater(json({ error: "We couldn't save your request." }, 502), e);
   }
 };
 

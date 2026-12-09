@@ -2,6 +2,7 @@
 import type { Env } from "../_lib/env.ts";
 import { db } from "../_lib/db.ts";
 import { verifyCheckinToken } from "../_lib/tokens.ts";
+import { captureLater } from "../_lib/sentry.ts";
 
 export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   const url = new URL(request.url);
@@ -18,7 +19,6 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     });
     return back("ok");
   } catch (e) {
-    console.error(e);
-    return back("error");
+    return captureLater(back("error"), e);
   }
 };

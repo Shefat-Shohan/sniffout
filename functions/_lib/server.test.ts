@@ -7,6 +7,8 @@ import { hmacHex } from "./tokens.ts";
 import { sanitise, scrubPII } from "./parse.ts";
 import { answerSummary } from "./summary.ts";
 import { featureOn, requireFeature } from "./features.ts";
+import { buildEvent, captureLater, envelope, parseDsn, parseStack, scrub, takeCaptured } from "./sentry.ts";
+import { handleError, HttpError } from "./http.ts";
 
 const now = new Date("2027-01-20T12:00:00Z");
 const recent = "2027-01-15T12:00:00Z";
@@ -147,4 +149,53 @@ test("feature switches: off unless set to \"true\"; ALL turns everything on", ()
   assert.equal(featureOn({ PUBLIC_FEATURE_TRAINER_TOOLS: "true" }, "PRO_PLAN"), false);
   assert.equal(featureOn({ PUBLIC_FEATURE_ALL: "true" }, "PRO_PLAN"), true);
   assert.throws(() => requireFeature({}, "REVIEWS"), (e: any) => e.status === 404);
+});
+
+test("sentry: DSN parsing, masking, stack frames and envelope", () => {
+  assert.deepEqual(parseDsn("https://abc123@o42.ingest.us.sentry.io/7"), { key: "abc123", endpoint: "https://o42.ingest.us.sentry.io/api/7/envelope/" });
+  assert.equal(parseDsn("not a dsn"), null);
+  assert.equal(parseDsn("https://o42.ingest.sentry.io/7"), null); // no public key
+  assert.equal(scrub("Failed for jane.doe@example.com, call +1 (512) 555-0101"), "Failed for [email], call [phone]");
+
+  const frames = parseStack("Error: x\n    at inner (file:///a/functions/api/claim.ts:10:5)\n    at async outer (file:///a/node_modules/wrangler/x.ts:3:1)");
+  assert.equal(frames.length, 2);
+  assert.equal(frames[1].function, "inner"); // oldest call first, so the throwing frame is last
+  assert.equal(frames[1].in_app, true);
+  assert.equal(frames[0].in_app, false);
+
+  const req = new Request("https://sniffout.example/api/checkin?t=SECRET-TOKEN&s=full");
+  const ev = buildEvent(new TypeError("Supabase failed for a@b.co"), req);
+  assert.equal(ev.request.url, "https://sniffout.example/api/checkin"); // query string (tokens) never sent
+  assert.equal(ev.transaction, "GET /api/checkin");
+  assert.equal(ev.environment, "production");
+  assert.equal(ev.exception.values[0].type, "TypeError");
+  assert.equal(ev.exception.values[0].value, "Supabase failed for [email]");
+  assert.match(ev.event_id, /^[0-9a-f]{32}$/);
+  assert.ok(!JSON.stringify(ev).includes("SECRET-TOKEN"));
+
+  const lines = envelope(ev, "https://abc123@o42.ingest.us.sentry.io/7").split("\n");
+  assert.equal(lines.length, 3);
+  assert.equal(JSON.parse(lines[0]).event_id, ev.event_id);
+  assert.equal(JSON.parse(lines[1]).type, "event");
+});
+
+test("sentry: only unexpected errors are tagged for reporting", () => {
+  const boom = new Error("db down");
+  const res500 = handleError(boom);
+  assert.equal(res500.status, 500);
+  // The marker travels in a header, because Pages hands the middleware a copy of the response.
+  const copy = new Response(res500.body, res500);
+  const taken = takeCaptured(copy);
+  assert.equal(taken.err, boom);
+  assert.equal(taken.res.status, 500);
+  assert.equal(taken.res.headers.get("x-sniffout-error-id"), null); // marker never reaches the client
+  assert.equal(takeCaptured(new Response(null, res500)).err, undefined); // reported once
+
+  const res404 = handleError(new HttpError(404, "Not found"));
+  assert.equal(res404.status, 404);
+  assert.equal(takeCaptured(res404).err, undefined); // expected errors are not reported
+
+  const redirect = captureLater(Response.redirect("https://x.example/checkin-done?r=error", 303), "x");
+  assert.equal(redirect.status, 303);
+  assert.equal(takeCaptured(redirect).err, "x");
 });

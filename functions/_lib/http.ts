@@ -1,3 +1,5 @@
+import { captureLater } from "./sentry.ts";
+
 export const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(data), {
     status,
@@ -27,10 +29,10 @@ export async function readJson(request: Request, maxBytes = 20_000): Promise<Rec
   }
 }
 
+/** Expected errors (HttpError) become their status; anything else is a 500 reported to Sentry. */
 export function handleError(e: unknown): Response {
   if (e instanceof HttpError) return json({ error: e.message }, e.status);
-  console.error(e);
-  return json({ error: "Something went wrong." }, 500);
+  return captureLater(json({ error: "Something went wrong." }, 500), e);
 }
 
 export const siteUrl = (env: { SITE_URL?: string }, request?: Request) =>

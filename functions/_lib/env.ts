@@ -21,4 +21,6 @@ export interface Env {
   STRIPE_PRICE_MONTHLY?: string;   // $39 a month
   STRIPE_PRICE_YEARLY?: string;    // $390 a year
   STRIPE_PRICE_FOUNDING?: string;  // $29 a month, first 50 trainers per metro
+  // Error reporting (Sentry). Also read by the site build for the browser loader.
+  PUBLIC_SENTRY_DSN?: string;
 }

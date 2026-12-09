@@ -1,0 +1,49 @@
+---
+// Browser error reporting with Sentry's loader script: a tiny tag that downloads the SDK only when
+// an error happens, so content pages stay light. Off unless PUBLIC_SENTRY_DSN is set at build time.
+// In Sentry (Settings > Client Keys > Configure), keep Performance Monitoring and Session Replay OFF.
+//
+// Privacy: no default personal data, query strings (review and check-in tokens) removed from every
+// URL, and emails and phone numbers masked in messages.
+const dsn = import.meta.env.PUBLIC_SENTRY_DSN as string | undefined;
+let key: string | null = null;
+try {
+  key = dsn ? new URL(dsn).username || null : null;
+} catch {
+  key = null;
+}
+const release = (import.meta.env.CF_PAGES_COMMIT_SHA as string | undefined) ?? process.env.CF_PAGES_COMMIT_SHA ?? null;
+---
+{key && (
+  <>
+    <script is:inline define:vars={{ dsn, release }}>
+      window.sentryOnLoad = function () {
+        var noQuery = function (u) { return typeof u === "string" ? u.replace(/[?#].*$/, "") : u; };
+        var mask = function (s) {
+          return typeof s === "string" ? s.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "[email]").replace(/\+?\d[\d\s().-]{8,}\d/g, "[phone]") : s;
+        };
+        var host = location.hostname;
+        window.Sentry.init({
+          dsn: dsn,
+          release: release || undefined,
+          environment: host === "localhost" || host === "127.0.0.1" ? "development" : /\.pages\.dev$/.test(host) ? "preview" : "production",
+          sendDefaultPii: false,
+          tracesSampleRate: 0,
+          beforeBreadcrumb: function (b) {
+            if (b.category === "ui.input") return null;
+            if (b.data) ["url", "from", "to"].forEach(function (k) { if (b.data[k]) b.data[k] = noQuery(b.data[k]); });
+            if (b.message) b.message = mask(b.message);
+            return b;
+          },
+          beforeSend: function (e) {
+            if (e.request) { e.request.url = noQuery(e.request.url); delete e.request.query_string; delete e.request.headers; delete e.request.cookies; }
+            ((e.exception && e.exception.values) || []).forEach(function (v) { v.value = mask(v.value); });
+            if (e.message) e.message = mask(e.message);
+            return e;
+          },
+        });
+      };
+    </script>
+    <script is:inline src={`https://js.sentry-cdn.com/${key}.min.js`} crossorigin="anonymous"></script>
+  </>
+)}
