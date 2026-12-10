@@ -137,7 +137,7 @@ for (let i = 0; i < N; i++) {
           emergency_vet: { value: "Named clinic, written plan", status: chance(0.5) ? "verified" : "self_reported" },
           liability_insurance: { value: pick(["Yes", "Not stated"]), status: "self_reported" },
           refund_contract: { value: pick(["Written contract, partial refund", "Written contract, no refund"]), status: "self_reported" },
-          transfer_sessions: { value: `${int(1, 3)} sessions included`, status: "self_reported" },
+          transfer_sessions: { value: ((n) => `${n} ${n === 1 ? "session" : "sessions"} included`)(int(1, 3)), status: "self_reported" },
         },
       }
     : null;

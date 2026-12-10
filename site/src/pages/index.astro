@@ -4,7 +4,7 @@ import AskBox from "../components/AskBox.astro";
 import HeroArt from "../components/art/HeroArt.astro";
 import ProblemIcon from "../components/art/ProblemIcon.astro";
 import { FEATURES } from "../lib/features.ts";
-import { FORMATS, PROBLEMS, PROBLEM_PAGES, SITE_NAME, TEST_METRO, problemLabel } from "../lib/config.ts";
+import { FORMATS, PROBLEMS, PROBLEM_PAGES, SITE_NAME, STATUS_LABELS, TEST_METRO, problemLabel } from "../lib/config.ts";
 import { getMetroTrainers, getMetros } from "../lib/data.ts";
 import { browseOrder, freshAvailability, hasSpecialty, isPriceStale, pageStats, sessionPrice } from "../lib/trainers.ts";
 import { avatarColour, initials, money } from "../lib/format.ts";
@@ -31,7 +31,6 @@ const picks = [...trainers]
   .filter((t) => { const p = sessionPrice(t); return p && !isPriceStale(p); })
   .sort((a, b) => browseOrder(a, b))
   .slice(0, 3);
-const statusLabel = { accepting: "Accepting clients", waitlist: "Waitlist", full: "Full" } as const;
 const pageFor = (code: string) => PROBLEM_PAGES.find((p) => p.problem === code);
 ---
 <Base
@@ -199,7 +198,7 @@ const pageFor = (code: string) => PROBLEM_PAGES.find((p) => p.problem === code);
               </span>
               <span class="pc-foot">
                 <span><b>{money(price.amount_cents)}</b> / session</span>
-                {avail && <span class:list={["status", avail.status]}>{statusLabel[avail.status]}</span>}
+                {avail && <span class:list={["status", avail.status]}>{STATUS_LABELS[avail.status]}</span>}
               </span>
             </a>
           );
@@ -374,10 +373,7 @@ const pageFor = (code: string) => PROBLEM_PAGES.find((p) => p.problem === code);
   .pc-tags span { font-size: 0.7rem; background: var(--bg-deep); color: var(--ink-soft); border-radius: 999px; padding: 2px 8px; font-weight: 600; }
   .pc-foot { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; font-size: 0.8rem; color: var(--ink-soft); }
   .pc-foot b { font-family: var(--font-display); font-size: 1.15rem; font-weight: 600; color: var(--ink); margin-right: 2px; }
-  .status { font-size: 0.7rem; font-weight: 700; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
-  .status.accepting { background: #d5f0e4; color: #1b6b4c; }
-  .status.waitlist { background: var(--warn-bg); color: var(--warn-ink); }
-  .status.full { background: var(--bg-deep); }
+  .status { font-size: 0.7rem; padding: 3px 8px; }
 
   /* ---------- Safety ---------- */
   .safety { display: flex; gap: 20px; align-items: center; background: var(--accent-soft); border-radius: var(--radius-lg); padding: 26px 28px; margin-top: 72px; }

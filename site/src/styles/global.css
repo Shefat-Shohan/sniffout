@@ -119,6 +119,14 @@ p { margin: 0 0 1em; }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 999px; background: var(--brand-soft); color: var(--brand); font-size: 0.8rem; font-weight: 600; margin: 0 6px 6px 0; line-height: 1.4; }
 .chip.neutral { background: var(--bg-deep); color: var(--ink-soft); }
 .chip.warn { background: var(--warn-bg); color: var(--warn-ink); }
+/* Availability pill (cards, homepage, profile) */
+.status { display: inline-block; font-size: 0.76rem; font-weight: 700; padding: 4px 10px; border-radius: 999px; white-space: nowrap; }
+.status.accepting { background: #d5f0e4; color: #1b6b4c; }
+.status.waitlist { background: var(--warn-bg); color: var(--warn-ink); }
+.status.full, .status.unknown { background: var(--bg-deep); color: var(--ink-soft); }
+/* Problem icon tile; behaviour problems use the accent */
+.opt-icon { flex: none; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand); }
+.opt-icon.behaviour { background: var(--accent-soft); color: var(--accent); }
 
 /* ---------- Generic sections ---------- */
 .hero { padding: 48px 0 24px; }

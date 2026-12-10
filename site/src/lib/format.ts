@@ -24,3 +24,9 @@ export const avatarColour = (key: string): string => {
   for (const c of key) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return AVATAR_COLOURS[h % AVATAR_COLOURS.length];
 };
+
+/** "+15125550103" -> "(512) 555-0103"; anything else is shown as stored. */
+export const phoneLabel = (raw: string): string => {
+  const m = raw.replace(/[^\d+]/g, "").match(/^\+?1?(\d{3})(\d{3})(\d{4})$/);
+  return m ? `(${m[1]}) ${m[2]}-${m[3]}` : raw;
+};

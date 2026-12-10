@@ -1,7 +1,7 @@
 ---
 import type { Trainer } from "../lib/trainers.ts";
 import { bestTier, freshAvailability, isPriceStale, outcomesByProblem, sessionPrice, hasFormat } from "../lib/trainers.ts";
-import { CREDENTIAL_TIERS, formatLabel, problemLabel } from "../lib/config.ts";
+import { CREDENTIAL_TIERS, OPENINGS_UNKNOWN, STATUS_LABELS, formatLabel, problemLabel } from "../lib/config.ts";
 import { avatarColour, dateLabel, initials, money } from "../lib/format.ts";
 
 interface Props {
@@ -19,7 +19,6 @@ const avail = freshAvailability(t);
 const tier = bestTier(t);
 const outcome = problem ? outcomesByProblem(t.reviews).find((o) => o.problem_code === problem) : undefined;
 const specs = [...t.specialties].sort((a, b) => Number(b.problem_code === problem) - Number(a.problem_code === problem));
-const statusLabel = { accepting: "Accepting clients", waitlist: "Waitlist", full: "Full right now" } as const;
 const sample = t.is_sample || t.business_name.startsWith("[Sample]");
 const name = t.business_name.replace(/^\[Sample\]\s*/, "");
 const href = `/trainers/${t.slug}`;
@@ -92,8 +91,8 @@ const muchBetter = t.reviews.length ? Math.round((100 * t.reviews.filter((r) => 
       )}
     </div>
     {avail
-      ? <span class:list={["status", avail.status]}>{statusLabel[avail.status]} <span class="visually-hidden">(checked {dateLabel(avail.checked_in_at)})</span></span>
-      : <span class="status unknown">Openings not confirmed</span>}
+      ? <span class:list={["status", avail.status]}>{STATUS_LABELS[avail.status]} <span class="visually-hidden">(checked {dateLabel(avail.checked_in_at)})</span></span>
+      : <span class="status unknown">{OPENINGS_UNKNOWN}</span>}
     <span class="view" aria-hidden="true">View profile →</span>
   </div>
 </article>
@@ -125,11 +124,7 @@ const muchBetter = t.reviews.length ? Math.round((100 * t.reviews.filter((r) => 
   .price { display: flex; flex-direction: column; align-items: flex-end; }
   .price b { font-family: var(--font-display); font-size: 1.6rem; font-weight: 600; line-height: 1.1; }
   .price .chip { margin: 6px 0 0; }
-  .checked { font-size: 0.74rem; color: var(--ink-faint); margin-top: 2px; }
-  .status { font-size: 0.76rem; font-weight: 700; padding: 4px 10px; border-radius: 999px; white-space: nowrap; }
-  .status.accepting { background: #d5f0e4; color: #1b6b4c; }
-  .status.waitlist { background: var(--warn-bg); color: var(--warn-ink); }
-  .status.full, .status.unknown { background: var(--bg-deep); color: var(--ink-soft); }
+  .checked { font-size: 0.74rem; color: var(--ink-soft); margin-top: 2px; }
   .view { font-size: 0.86rem; font-weight: 700; color: var(--brand); }
   @media (max-width: 640px) {
     .tcard { grid-template-columns: 44px 1fr; gap: 12px; padding: 16px; }

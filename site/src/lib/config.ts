@@ -150,6 +150,10 @@ export const THRESHOLDS = {
 };
 
 // Fresh or hidden (spec principle 8).
+/** Availability wording, the same on cards, the homepage and profiles. */
+export const STATUS_LABELS = { accepting: "Taking new clients", waitlist: "Waitlist", full: "Full right now" } as const;
+export const OPENINGS_UNKNOWN = "Openings to confirm";
+
 export const FRESHNESS = {
   availabilityHideDays: 45,
   priceFlagMonths: 12,
